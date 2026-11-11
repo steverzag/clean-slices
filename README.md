@@ -174,7 +174,10 @@ Conventions:
 
   - The paging itself is in Infrastructure (`Pagination/`), next to EF: `PaginationParameters`, `PaginationList<T>` (one page of items plus its position) and `PaginateAsync`. It runs a `COUNT` for the totals, then `Skip`/`Take`.
   - `PaginationList<T>` is a read-only collection (`ReadOnlyCollection<T>`), built only by `PaginateAsync`. JSON writes collections as bare arrays, so the page information would be lost. The Api maps it to `PaginationResponse<T>` (`Configuration/PaginationResponse.cs`) with `ToResponse()`.
-  - The defaults are page 1 and 10 items; `pageSize` is at most 50. Out-of-range values are clamped, never rejected: `pageNumber=0` becomes 1, `pageSize=1000` becomes 50.
+<!--#if (repository)-->
+  - A repository can't return that type, since Core doesn't reference Infrastructure: `GetPageAsync` returns Core's `Page<T>` (`Core/Shared/Page.cs`), which has the same JSON shape, and the endpoint returns it after mapping its items with `page.Map(...)`.
+<!--#endif-->
+  - The defaults are page 1 and 10 items; `pageSize` is at most 50. Out-of-range values are clamped, never rejected: `pageNumber=0` becomes 1, `pageSize=1000` becomes 50. `PaginateAsync` applies the same limits to plain numbers, so a query or a repository can't page outside them either.
   - Lists are ordered newest first (`CreatedAt`, then `Id`), so pages don't overlap or skip rows. A list must always be ordered before paging.
 - **Lookups for updates** use `FindAsync([id], ct)`. Use `Include(...)` when a collection is needed.
 - **Handlers** load the entity, call the domain method, save and return a response. How they report failures, and how failures become ProblemDetails responses, is in [docs/error-handling.md](docs/error-handling.md).

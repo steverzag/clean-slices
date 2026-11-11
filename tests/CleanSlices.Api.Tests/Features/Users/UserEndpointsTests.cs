@@ -2,10 +2,10 @@ using System.Net;
 using CleanSlices.Api.Configuration;
 using CleanSlices.Api.Features.Users;
 using CleanSlices.Api.Tests.Infrastructure;
-#if (validation)
 using CleanSlices.Core.Domain.Users;
-#endif
 using CleanSlices.Infrastructure.Pagination;
+using CleanSlices.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CleanSlices.Api.Tests.Features.Users;
 
@@ -184,6 +184,21 @@ public class UserEndpointsTests(ApiFactory factory)
 	public async Task List_clamps_out_of_range_paging_values(string uri, int expectedPage, int expectedPageSize)
 	{
 		var page = await GetPageAsync(_client, uri);
+
+		Assert.Equal(expectedPage, page.PageNumber);
+		Assert.Equal(expectedPageSize, page.PageSize);
+	}
+
+	// A query or a repository pages with plain numbers: the same limits apply as for the query string.
+	[Theory]
+	[InlineData(0, 1000, 1, PaginationParameters.MaxPageSize)]
+	[InlineData(-5, 0, 1, 1)]
+	public async Task Paging_with_plain_numbers_is_clamped_too(int pageNumber, int pageSize, int expectedPage, int expectedPageSize)
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var users = scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<User>();
+
+		var page = await users.OrderBy(u => u.Id).PaginateAsync(pageNumber, pageSize, TestContext.Current.CancellationToken);
 
 		Assert.Equal(expectedPage, page.PageNumber);
 		Assert.Equal(expectedPageSize, page.PageSize);
