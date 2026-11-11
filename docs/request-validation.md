@@ -27,7 +27,7 @@ That's all: validators are found by scanning, and **every endpoint validates its
 
 ## What clients see
 
-The same response as the domain's own validation: status 400, title `Validation failed`, and `errors` with each field, named as in the JSON body, and its messages.
+The same response as the domain's own validation: status 400, title `Validation.Failed`, and `errors` with each field, named as in the JSON body, and its messages.
 
 ```json
 "errors": {

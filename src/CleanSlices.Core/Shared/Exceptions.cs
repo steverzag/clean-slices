@@ -7,7 +7,7 @@ public abstract class DomainException(string code, string message) : Exception(m
 }
 
 public sealed class DomainValidationException(IReadOnlyList<FieldError> errors)
-	: DomainException("Validation failed", "One or more validation errors occurred.")
+	: DomainException(ValidationFailure.Code, ValidationFailure.Description)
 {
 	public IReadOnlyList<FieldError> Errors { get; } = errors;
 

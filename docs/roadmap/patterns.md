@@ -209,7 +209,7 @@ Both 8-shape versions contain the same duplicated code (8 handler bodies, the in
 - FluentValidation only (Apache 2.0). A validator class sits next to the request in the slice file, found by scanning (`AddValidatorsFromAssembly`).
 - **Runs automatically, with no edit to `Register`:** `EndpointRegister` registers every endpoint on a group with an endpoint filter factory. The factory looks at the handler's parameters once; an endpoint whose arguments have no validator gets no filter. Features only *add* a validator class (rule 4).
 - Always at the endpoint, even with CQRS: one location, and the domain still checks every business rule wherever a command comes from.
-- Responses: status 400, title `Validation failed`, `errors` per field with JSON names, through the same `ProblemDetailsCustomization` (rule 7).
+- Responses: status 400, title `Validation.Failed`, `errors` per field with JSON names, through the same `ProblemDetailsCustomization` (rule 7).
 - Order on an endpoint: validation (a group filter) runs before the endpoint's own filters, so before idempotency.
 
 **Feature template.** `CreateWidget` and `UpdateWidgetName` validate `Name`: required, at most `Widget.NameMaxLength`, with the domain's messages.

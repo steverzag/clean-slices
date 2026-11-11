@@ -10,7 +10,7 @@ public static class ProblemDetailsCustomization
 	{
 		var httpContext = context.HttpContext;
 
-		context.ProblemDetails.Instance = $"{httpContext.Request.Method} {httpContext.Request.Path}";
+		context.ProblemDetails.Instance = httpContext.Request.Path;
 		context.ProblemDetails.Extensions.TryAdd("requestId", httpContext.TraceIdentifier);
 		var activity = httpContext.Features.Get<IHttpActivityFeature>()?.Activity;
 		context.ProblemDetails.Extensions.TryAdd("traceId", activity?.Id);
@@ -18,6 +18,15 @@ public static class ProblemDetailsCustomization
 		if (context.ProblemDetails is HttpValidationProblemDetails validation)
 		{
 			UseJsonFieldNames(validation, httpContext);
+		}
+
+		// Expected failures, however they were reported (an exception, a result, a filter): one line, not an error.
+		if ((context.ProblemDetails.Status ?? httpContext.Response.StatusCode) is >= 400 and < 500 and var status)
+		{
+			httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+				.CreateLogger(typeof(ProblemDetailsCustomization).FullName!)
+				.LogInformation("{Status} {Title} for {Method} {Path}: {Detail}",
+					status, context.ProblemDetails.Title, httpContext.Request.Method, httpContext.Request.Path, context.ProblemDetails.Detail);
 		}
 	}
 

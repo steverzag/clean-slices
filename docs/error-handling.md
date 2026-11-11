@@ -30,7 +30,7 @@ Expected failures (invalid input, a missing entity, a conflict) are **exceptions
 | `BadHttpRequestException`   | 400    |
 | anything else               | 500    |
 
-Domain exceptions are expected, so they're logged at Information level. Anything else is logged as an error and returns a generic 500. Clients aren't told more than that: the log has the details.
+Domain exceptions are expected, so they're logged at Information level: one line per 4xx response, written where every ProblemDetails response passes (`Configuration/ProblemDetailsCustomization.cs`). Anything else is logged as an error and returns a generic 500. Clients aren't told more than that: the log has the details.
 
 Validation failures use the standard `ValidationProblemDetails` shape: `errors` maps each field, named as in the JSON body, to its messages.
 

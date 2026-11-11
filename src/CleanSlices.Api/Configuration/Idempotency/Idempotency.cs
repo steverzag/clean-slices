@@ -62,14 +62,14 @@ public static class Idempotency
 		if (headers.Count == 0)
 		{
 			return options.Required
-				? Problem(StatusCodes.Status400BadRequest, "Idempotency key required", $"This endpoint requires an {Header} header.")
+				? Problem(StatusCodes.Status400BadRequest, "Idempotency.KeyRequired", $"This endpoint requires an {Header} header.")
 				: await next(invocation);
 		}
 
 		var key = headers.Count == 1 ? headers[0]?.Trim('"') : null;
 		if (string.IsNullOrWhiteSpace(key) || key.Length > MaxKeyLength)
 		{
-			return Problem(StatusCodes.Status400BadRequest, "Invalid idempotency key",
+			return Problem(StatusCodes.Status400BadRequest, "Idempotency.KeyInvalid",
 				$"The {Header} header must be a single value of at most {MaxKeyLength} characters.");
 		}
 
@@ -78,7 +78,7 @@ public static class Idempotency
 		var inProgress = services.GetRequiredService<KeysInProgress>();
 		if (!inProgress.TryStart(cacheKey))
 		{
-			return Problem(StatusCodes.Status409Conflict, "Request in progress",
+			return Problem(StatusCodes.Status409Conflict, "Idempotency.InProgress",
 				"A request with this idempotency key is still being processed. Retry later.");
 		}
 
@@ -92,7 +92,7 @@ public static class Idempotency
 				var stored = JsonSerializer.Deserialize<StoredResponse>(bytes)!;
 				return stored.Fingerprint == fingerprint
 					? stored with { Replayed = true }
-					: Problem(StatusCodes.Status422UnprocessableEntity, "Idempotency key reused",
+					: Problem(StatusCodes.Status422UnprocessableEntity, "Idempotency.KeyReused",
 						"This idempotency key was already used for a different request.");
 			}
 
@@ -149,6 +149,7 @@ public static class Idempotency
 		{
 			StatusCodes.Status400BadRequest => ProblemDetailsDefaults.RFC400Type,
 			StatusCodes.Status409Conflict => ProblemDetailsDefaults.RFC409Type,
+			StatusCodes.Status422UnprocessableEntity => ProblemDetailsDefaults.RFC422Type,
 			_ => null
 		});
 

@@ -61,7 +61,7 @@ public class CreateUser : IEndpoint
 		{
 			if (await users.IsEmailInUseAsync(command.Email, cancellationToken))
 			{
-				return Result.Failure<CreateUserResponse>(UserErrors.EmailInUse(command.Email));
+				return Result.Failure<CreateUserResponse>(UserErrors.EmailInUse());
 			}
 
 			var result = await User.Create(command.Name, command.Email)
@@ -78,7 +78,7 @@ public class CreateUser : IEndpoint
 		{
 			if (await users.IsEmailInUseAsync(command.Email, cancellationToken))
 			{
-				throw UserErrors.EmailInUse(command.Email);
+				throw UserErrors.EmailInUse();
 			}
 
 			var user = User.Create(command.Name, command.Email);
@@ -95,7 +95,7 @@ public class CreateUser : IEndpoint
 		{
 			if (await context.Users.AnyAsync(u => u.Email == command.Email, cancellationToken))
 			{
-				return Result.Failure<CreateUserResponse>(UserErrors.EmailInUse(command.Email));
+				return Result.Failure<CreateUserResponse>(UserErrors.EmailInUse());
 			}
 
 			var result = await User.Create(command.Name, command.Email)
@@ -112,7 +112,7 @@ public class CreateUser : IEndpoint
 		{
 			if (await context.Users.AnyAsync(u => u.Email == command.Email, cancellationToken))
 			{
-				throw UserErrors.EmailInUse(command.Email);
+				throw UserErrors.EmailInUse();
 			}
 
 			var user = User.Create(command.Name, command.Email);
@@ -141,7 +141,7 @@ public class CreateUser : IEndpoint
 	{
 		if (await users.IsEmailInUseAsync(request.Email, cancellationToken))
 		{
-			return UserErrors.EmailInUse(request.Email).ToProblem();
+			return UserErrors.EmailInUse().ToProblem();
 		}
 
 		var result = await User.Create(request.Name, request.Email)
@@ -157,7 +157,7 @@ public class CreateUser : IEndpoint
 	{
 		if (await users.IsEmailInUseAsync(request.Email, cancellationToken))
 		{
-			throw UserErrors.EmailInUse(request.Email);
+			throw UserErrors.EmailInUse();
 		}
 
 		var user = User.Create(request.Name, request.Email);
@@ -172,7 +172,7 @@ public class CreateUser : IEndpoint
 	{
 		if (await context.Users.AnyAsync(u => u.Email == request.Email, cancellationToken))
 		{
-			return UserErrors.EmailInUse(request.Email).ToProblem();
+			return UserErrors.EmailInUse().ToProblem();
 		}
 
 		var result = await User.Create(request.Name, request.Email)
@@ -188,7 +188,7 @@ public class CreateUser : IEndpoint
 	{
 		if (await context.Users.AnyAsync(u => u.Email == request.Email, cancellationToken))
 		{
-			throw UserErrors.EmailInUse(request.Email);
+			throw UserErrors.EmailInUse();
 		}
 
 		var user = User.Create(request.Name, request.Email);

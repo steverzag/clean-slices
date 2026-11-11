@@ -1,6 +1,7 @@
 #if (validation)
 using System.Reflection;
 using CleanSlices.Api.Configuration.Validation;
+using CleanSlices.Core.Shared;
 using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -28,8 +29,8 @@ public class RequestValidationTests
 
 		var problem = Assert.IsType<HttpValidationProblemDetails>(Assert.IsType<ProblemHttpResult>(result).ProblemDetails);
 		Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
-		Assert.Equal(RequestValidation.Title, problem.Title);
-		Assert.Equal(RequestValidation.Detail, problem.Detail);
+		Assert.Equal(ValidationFailure.Code, problem.Title);
+		Assert.Equal(ValidationFailure.Description, problem.Detail);
 		Assert.Equal(["Name cannot be empty."], problem.Errors["Name"]);
 		Assert.False(handlerRan);
 	}

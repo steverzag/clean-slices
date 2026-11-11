@@ -12,7 +12,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 #endif
 using Microsoft.AspNetCore.Mvc;
+#if (!serilog)
+using Microsoft.AspNetCore.TestHost;
+#endif
 using Microsoft.Extensions.DependencyInjection;
+#if (!serilog)
+using Microsoft.Extensions.Logging;
+#endif
 
 namespace CleanSlices.Api.Tests.Configuration;
 
@@ -29,7 +35,7 @@ public class ProblemDetailsTests(ApiFactory factory)
 		Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
 
 		var problem = await response.Content.ReadAsAsync<ProblemDetails>();
-		Assert.Equal("GET /does-not-exist", problem.Instance);
+		Assert.Equal("/does-not-exist", problem.Instance);
 		Assert.True(problem.Extensions.ContainsKey("requestId"));
 		Assert.True(problem.Extensions.ContainsKey("traceId"));
 	}
@@ -68,4 +74,42 @@ public class ProblemDetailsTests(ApiFactory factory)
 
 		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 	}
+#if (!serilog)
+
+	[Fact]
+	public async Task A_client_error_is_logged_once_as_information()
+	{
+		var logs = new RecordingLoggerProvider();
+		await using var host = factory.WithWebHostBuilder(builder =>
+			builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+
+		await host.CreateClient().GetAsync("/does-not-exist", TestContext.Current.CancellationToken);
+
+		var entry = Assert.Single(logs.Entries, e => e.Category == typeof(ProblemDetailsCustomization).FullName);
+		Assert.Equal(LogLevel.Information, entry.Level);
+		Assert.Contains("404", entry.Message);
+		Assert.Contains("GET /does-not-exist", entry.Message);
+	}
+
+	private sealed class RecordingLoggerProvider : ILoggerProvider
+	{
+		public System.Collections.Concurrent.ConcurrentQueue<(string Category, LogLevel Level, string Message)> Entries { get; } = new();
+
+		public ILogger CreateLogger(string categoryName) => new Recorder(categoryName, Entries);
+
+		public void Dispose()
+		{
+		}
+
+		private sealed class Recorder(string category, System.Collections.Concurrent.ConcurrentQueue<(string, LogLevel, string)> entries) : ILogger
+		{
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+				entries.Enqueue((category, logLevel, formatter(state, exception)));
+		}
+	}
+#endif
 }

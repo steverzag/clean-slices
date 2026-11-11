@@ -14,7 +14,7 @@ public static class ErrorExtensions
 {
 	extension(List<FieldError> errors)
 	{
-		public bool TryGetValidationError([NotNullWhen(true)] out ValidationError? validationError, string code = "Validation failed", string description = "One or more validation errors occurred.")
+		public bool TryGetValidationError([NotNullWhen(true)] out ValidationError? validationError, string code = ValidationFailure.Code, string description = ValidationFailure.Description)
 		{
 			if (errors is [_, ..])
 			{

@@ -14,23 +14,16 @@ public class ExceptionHandler(ILogger<ExceptionHandler> logger, IProblemDetailsS
 #if (!result)
 		if (exception is DomainException domainException)
 		{
-			// Expected failures (validation, not found, conflict...): not an error from the server's point of view.
-			logger.LogInformation("{ExceptionType} for {Method} {Path}: {Message}",
-				domainException.GetType().Name, httpContext.Request.Method, httpContext.Request.Path, domainException.Message);
-
 			return await WriteAsync(httpContext, exception, ToProblemDetails(domainException));
 		}
 
 #endif
 		if (exception is BadHttpRequestException badHttpRequestException)
 		{
-			logger.LogWarning(exception, "Malformed request for {Method} {Path}",
-				httpContext.Request.Method, httpContext.Request.Path);
-
 			return await WriteAsync(httpContext, exception, new ProblemDetails
 			{
 				Status = StatusCodes.Status400BadRequest,
-				Title = "Malformed request",
+				Title = "Request.Malformed",
 				Detail = badHttpRequestException.Message,
 				Type = ProblemDetailsDefaults.RFC400Type
 			});

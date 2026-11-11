@@ -1,14 +1,11 @@
 #if (validation)
+using CleanSlices.Core.Shared;
 using FluentValidation;
 
 namespace CleanSlices.Api.Configuration.Validation;
 
 public static class RequestValidation
 {
-	// The same response as the domain's own validation, so clients can't tell which one rejected a request.
-	public const string Title = "Validation failed";
-	public const string Detail = "One or more validation errors occurred.";
-
 	extension(IServiceCollection services)
 	{
 		public IServiceCollection AddRequestValidation() =>
@@ -49,7 +46,8 @@ public static class RequestValidation
 
 			return errors.Count == 0
 				? await next(invocation)
-				: Results.ValidationProblem(errors, detail: Detail, title: Title, type: ProblemDetailsDefaults.RFC400Type);
+				// The same response as the domain's own validation, so clients can't tell which one rejected a request.
+				: Results.ValidationProblem(errors, detail: ValidationFailure.Description, title: ValidationFailure.Code, type: ProblemDetailsDefaults.RFC400Type);
 		};
 	}
 }

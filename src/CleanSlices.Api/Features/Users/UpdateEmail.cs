@@ -59,7 +59,7 @@ public class UpdateEmail : IEndpoint
 
 			if (await users.IsEmailInUseAsync(command.Email, command.Id, cancellationToken))
 			{
-				return Result.Failure(UserErrors.EmailInUse(command.Email));
+				return Result.Failure(UserErrors.EmailInUse());
 			}
 
 			var result = await user.UpdateEmail(command.Email)
@@ -81,7 +81,7 @@ public class UpdateEmail : IEndpoint
 
 			if (await users.IsEmailInUseAsync(command.Email, command.Id, cancellationToken))
 			{
-				throw UserErrors.EmailInUse(command.Email);
+				throw UserErrors.EmailInUse();
 			}
 
 			user.UpdateEmail(command.Email);
@@ -103,7 +103,7 @@ public class UpdateEmail : IEndpoint
 
 			if (await context.Users.AnyAsync(u => u.Email == command.Email && u.Id != command.Id, cancellationToken))
 			{
-				return Result.Failure(UserErrors.EmailInUse(command.Email));
+				return Result.Failure(UserErrors.EmailInUse());
 			}
 
 			var result = await user.UpdateEmail(command.Email)
@@ -125,7 +125,7 @@ public class UpdateEmail : IEndpoint
 
 			if (await context.Users.AnyAsync(u => u.Email == command.Email && u.Id != command.Id, cancellationToken))
 			{
-				throw UserErrors.EmailInUse(command.Email);
+				throw UserErrors.EmailInUse();
 			}
 
 			user.UpdateEmail(command.Email);
@@ -159,7 +159,7 @@ public class UpdateEmail : IEndpoint
 
 		if (await users.IsEmailInUseAsync(request.Email, id, cancellationToken))
 		{
-			return UserErrors.EmailInUse(request.Email).ToProblem();
+			return UserErrors.EmailInUse().ToProblem();
 		}
 
 		var result = await user.UpdateEmail(request.Email)
@@ -178,7 +178,7 @@ public class UpdateEmail : IEndpoint
 
 		if (await users.IsEmailInUseAsync(request.Email, id, cancellationToken))
 		{
-			throw UserErrors.EmailInUse(request.Email);
+			throw UserErrors.EmailInUse();
 		}
 
 		user.UpdateEmail(request.Email);
@@ -197,7 +197,7 @@ public class UpdateEmail : IEndpoint
 
 		if (await context.Users.AnyAsync(u => u.Email == request.Email && u.Id != id, cancellationToken))
 		{
-			return UserErrors.EmailInUse(request.Email).ToProblem();
+			return UserErrors.EmailInUse().ToProblem();
 		}
 
 		var result = await user.UpdateEmail(request.Email)
@@ -216,7 +216,7 @@ public class UpdateEmail : IEndpoint
 
 		if (await context.Users.AnyAsync(u => u.Email == request.Email && u.Id != id, cancellationToken))
 		{
-			throw UserErrors.EmailInUse(request.Email);
+			throw UserErrors.EmailInUse();
 		}
 
 		user.UpdateEmail(request.Email);
