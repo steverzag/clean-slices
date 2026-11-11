@@ -51,7 +51,7 @@ internal sealed class ForgetCachedProductHandler(HybridCache cache, IAfterCommit
 }
 ```
 
-Domain event handlers run before the commit. Removing the value there would leave a gap: a request reading before the commit could cache the old values again. `IAfterCommit` (`Infrastructure/Persistence/AfterCommit/`) queues the work during the save, runs it once the data is committed, and drops it if the save fails. A failing action is logged; the data is already saved. "After the commit" assumes each `SaveChangesAsync` is its own transaction, as everywhere in this solution: inside an explicit transaction you open yourself, the actions would run before your commit.
+Domain event handlers run before the commit. Removing the value there would leave a gap: a request reading before the commit could cache the old values again. `IAfterCommit` (`Infrastructure/Persistence/AfterCommit/`) queues the work during the save, runs it once the data is committed, and drops it if the save fails. A failing action is logged; the data is already saved. Inside a transaction you open yourself, the actions wait for your `CommitAsync`, and are dropped if the transaction rolls back or ends without a commit.
 
 The entity raises the event in each method that changes it. In the sample features, `User` raises `UserUpdatedDomainEvent` and `ForgetCachedUserHandler` removes the cached user, read by `GetUserById`.
 

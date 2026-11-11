@@ -1,12 +1,16 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace CleanSlices.Infrastructure.Persistence.SaveChanges;
 
-internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) : SaveChangesInterceptor
+internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) : SaveChangesInterceptor, IDbTransactionInterceptor
 {
 	private readonly IReadOnlyList<ISaveChangesStep> _steps = [.. steps.OrderBy(step => step.Order)];
 	private bool _running;
+
+	// A save inside the caller's transaction isn't committed yet: the steps hear about it when that transaction ends.
+	private Guid? _awaitingCommitOf;
 
 	public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
 		DbContextEventData eventData,
@@ -26,6 +30,12 @@ internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) :
 				"Domain event handlers or any other flow should not call SaveChanges until the pipeline has completed.");
 		}
 
+		// The transaction of an earlier save ended without a commit: disposed, or rolled back synchronously.
+		if (_awaitingCommitOf is { } transactionId && context.Database.CurrentTransaction?.TransactionId != transactionId)
+		{
+			await EndAsync(context, committed: false, cancellationToken);
+		}
+
 		_running = true;
 		try
 		{
@@ -36,6 +46,11 @@ internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) :
 
 			// Steps and handlers may have changed properties of tracked entities.
 			context.ChangeTracker.DetectChanges();
+		}
+		catch
+		{
+			await EndAsync(context, committed: false, cancellationToken);
+			throw;
 		}
 		finally
 		{
@@ -52,9 +67,13 @@ internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) :
 	{
 		if (eventData.Context is { } context)
 		{
-			foreach (var step in _steps)
+			if (context.Database.CurrentTransaction is { } transaction)
 			{
-				await step.AfterCommitAsync(context, cancellationToken);
+				_awaitingCommitOf = transaction.TransactionId;
+			}
+			else
+			{
+				await EndAsync(context, committed: true, cancellationToken);
 			}
 		}
 
@@ -67,10 +86,7 @@ internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) :
 	{
 		if (eventData.Context is { } context)
 		{
-			foreach (var step in _steps)
-			{
-				await step.SaveFailedAsync(context, cancellationToken);
-			}
+			await EndAsync(context, committed: false, cancellationToken);
 		}
 	}
 
@@ -78,4 +94,41 @@ internal sealed class SaveChangesPipeline(IEnumerable<ISaveChangesStep> steps) :
 		throw new NotSupportedException(
 			$"The save pipeline runs asynchronous steps, which can't run inside a synchronous save. " +
 			$"Use {nameof(DbContext.SaveChangesAsync)}.");
+
+	public async Task TransactionCommittedAsync(
+		DbTransaction transaction,
+		TransactionEndEventData eventData,
+		CancellationToken cancellationToken = default)
+	{
+		if (eventData.Context is { } context && eventData.TransactionId == _awaitingCommitOf)
+		{
+			await EndAsync(context, committed: true, cancellationToken);
+		}
+	}
+
+	public async Task TransactionRolledBackAsync(
+		DbTransaction transaction,
+		TransactionEndEventData eventData,
+		CancellationToken cancellationToken = default)
+	{
+		if (eventData.Context is { } context && eventData.TransactionId == _awaitingCommitOf)
+		{
+			await EndAsync(context, committed: false, cancellationToken);
+		}
+	}
+
+	public InterceptionResult TransactionCommitting(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result) =>
+		eventData.TransactionId == _awaitingCommitOf
+			? throw new NotSupportedException(
+				"The save pipeline runs asynchronous steps after the commit, which can't run inside a synchronous commit. Use CommitAsync.")
+			: result;
+
+	private async ValueTask EndAsync(DbContext context, bool committed, CancellationToken cancellationToken)
+	{
+		_awaitingCommitOf = null;
+		foreach (var step in _steps)
+		{
+			await (committed ? step.AfterCommitAsync(context, cancellationToken) : step.SaveFailedAsync(context, cancellationToken));
+		}
+	}
 }

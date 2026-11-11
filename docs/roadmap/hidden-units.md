@@ -87,7 +87,7 @@ They're built together with the first option that needs them.
 
 - `IAfterCommit.Enqueue(Func<CancellationToken, Task>)`, scoped. A save pipeline step (`AfterCommitStep`, order 1000) runs the queue in `AfterCommitAsync` and clears it in `SaveFailedAsync`; both hooks were already in the pipeline since phase 1.
 - The data is already saved when the actions run: a failing action is logged, and the others still run.
-- "After the commit" relies on each `SaveChangesAsync` being its own transaction. Code that opens an explicit transaction would see the actions run before its commit; documented.
+- Inside an explicit transaction the pipeline waits for it: the actions run on `CommitAsync` and are dropped on a rollback or when the transaction ends without a commit (the pipeline is also an `IDbTransactionInterceptor`). The inbox opens such a transaction around each handler.
 - Unit tests call the step directly (`Persistence/AfterCommitTests.cs`): order, dropped on failure, failures isolated, run once.
 - **`IsSaving` (added in phase 7d, for SignalR):** `SaveInProgressStep` (order `int.MinValue`, so domain event handlers already see it) sets it before the save and clears it after the commit or the failure. The notifier queues during a save and sends at once outside one; without it, a message sent outside a save would wait for a save that may never come. Unit-tested on the step.
 - The after-commit publisher checks `IsSaving` the same way (fixed in phase 7d): before, an integration event published outside a save waited for a save that might never come. Broker tests cover both paths.

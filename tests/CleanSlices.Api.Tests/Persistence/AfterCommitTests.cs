@@ -1,5 +1,11 @@
 #if (after_commit)
+using CleanSlices.Api.Tests.Infrastructure;
+using CleanSlices.Infrastructure.Persistence;
 using CleanSlices.Infrastructure.Persistence.AfterCommit;
+using CleanSlices.Infrastructure.Persistence.SaveChanges;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CleanSlices.Api.Tests.Persistence;
@@ -78,5 +84,106 @@ public class AfterCommitTests
 		_ran.Add(name);
 		return Task.CompletedTask;
 	});
+}
+
+public class AfterCommitPipelineTests(ApiFactory factory)
+{
+	private bool _ran;
+
+	private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+	[Fact]
+	public async Task Inside_a_transaction_queued_actions_wait_for_its_commit()
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var context = Start(scope);
+
+		await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+		{
+			await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+			await context.SaveChangesAsync(Ct);
+			Assert.False(_ran);
+			await transaction.CommitAsync(Ct);
+		});
+
+		Assert.True(_ran);
+	}
+
+	[Fact]
+	public async Task Queued_actions_are_dropped_when_the_transaction_rolls_back()
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var context = Start(scope);
+
+		await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+		{
+			await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+			await context.SaveChangesAsync(Ct);
+			await transaction.RollbackAsync(Ct);
+		});
+		await context.SaveChangesAsync(Ct);
+
+		Assert.False(_ran);
+	}
+
+	[Fact]
+	public async Task Queued_actions_are_dropped_when_the_transaction_ends_without_a_commit()
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var context = Start(scope);
+
+		await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+		{
+			await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+			await context.SaveChangesAsync(Ct);
+		});
+		await context.SaveChangesAsync(Ct);
+
+		Assert.False(_ran);
+	}
+
+	[Fact]
+	public async Task A_step_that_fails_before_the_save_ends_the_save_and_drops_queued_actions()
+	{
+		await using var host = factory.WithWebHostBuilder(builder =>
+			builder.ConfigureTestServices(services => services.AddScoped<ISaveChangesStep, FailingOnceStep>()));
+		await using var scope = host.Services.CreateAsyncScope();
+		var context = Start(scope);
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync(Ct));
+		Assert.False(scope.ServiceProvider.GetRequiredService<IAfterCommit>().IsSaving);
+		await context.SaveChangesAsync(Ct);
+
+		Assert.False(_ran);
+	}
+
+	private AppDbContext Start(AsyncServiceScope scope)
+	{
+		scope.ServiceProvider.GetRequiredService<IAfterCommit>().Enqueue(_ =>
+		{
+			_ran = true;
+			return Task.CompletedTask;
+		});
+
+		return scope.ServiceProvider.GetRequiredService<AppDbContext>();
+	}
+
+	private sealed class FailingOnceStep : ISaveChangesStep
+	{
+		private bool _failed;
+
+		public int Order => 1;
+
+		public ValueTask BeforeSaveAsync(DbContext context, CancellationToken cancellationToken)
+		{
+			if (_failed)
+			{
+				return ValueTask.CompletedTask;
+			}
+
+			_failed = true;
+			throw new InvalidOperationException("Failing on purpose before the save.");
+		}
+	}
 }
 #endif
