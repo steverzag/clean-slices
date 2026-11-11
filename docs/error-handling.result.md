@@ -44,4 +44,4 @@ Every ProblemDetails response includes `instance` (`METHOD /path`), `requestId` 
 
 ## Trade-off
 
-Signatures show what can fail and nothing is thrown, but every caller has to handle or pass on the `Result`, and chains of `Tap`/`Map` take some getting used to.
+Signatures show what can fail and expected failures aren't thrown (unexpected ones still are, and an error type `ToProblem` doesn't know becomes a generic 500), but every caller has to handle or pass on the `Result`, and chains of `Tap`/`Map` take some getting used to.

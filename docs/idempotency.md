@@ -32,7 +32,7 @@ Use it where running a request twice does harm: creates, payments, sending somet
 
 ## Settings
 
-In the `Idempotency` section of `appsettings.json`; the defaults are in `Configuration/Idempotency/IdempotencyOptions.cs`.
+Add an `Idempotency` section to `appsettings.json` to change them; the defaults are in `Configuration/Idempotency/IdempotencyOptions.cs`. `Retention` is a time span (`1.00:00:00` is one day) and must be positive, which is checked when the app starts.
 
 | Setting | Default | |
 |---|---|---|

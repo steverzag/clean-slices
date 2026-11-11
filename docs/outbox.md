@@ -1,6 +1,6 @@
 # Outbox
 
-An integration event is stored as a row in `OutboxMessages` **in the same save as the data**, and a background processor delivers it. If the data is saved, the event will be delivered; if the save fails, there is no event. How to publish and handle events is in [integration-events.md](integration-events.md).
+An integration event is stored as a row in `OutboxMessages` **in the same save as the data**, and a background processor delivers it. If the data is saved, the event is delivered, or marked failed after `MaxAttempts` and kept for you to retry; if the save fails, there is no event. How to publish and handle events is in [integration-events.md](integration-events.md).
 
 ## How a row is delivered
 
@@ -34,6 +34,8 @@ All optional, in `appsettings.json`:
 
 `LeaseDuration` should be longer than your slowest handler: a row whose lease runs out while it's being handled can be handled twice.
 
+The values are checked when the app starts: the durations must be positive (`RetryDelay` may be zero), and `BatchSize` and `MaxAttempts` at least 1.
+
 ## The table
 
 <!--#if (postgresql)-->
@@ -60,10 +62,10 @@ SELECT Id, Name, Attempts, LastError, CreatedAt FROM OutboxMessages WHERE Failed
 ```
 <!--#endif-->
 
-To retry one after fixing the cause, clear `FailedAt` and `NextAttemptAt` and set `Attempts` to 0.
+To retry one after fixing the cause, clear `FailedAt` and `NextAttemptAt` and set `Attempts` to 0. With the inbox, do it within `Inbox:Retention`: after that its records are gone, and handlers that had already succeeded run again.
 
 ## Trade-offs
 
-- **Delivery is asynchronous and at least once.** Handlers run a few seconds after the request, and can run more than once for the same event. Write them for that, or add the inbox, which runs each handler once per event.
+- **Delivery is asynchronous and at least once.** Handlers run a few seconds after the request, and can run more than once for the same event. Write them for that, or add the inbox, which applies what each handler saves once per event.
 - **No ordering guarantee.** Rows are claimed oldest first, but a row that's retried is handled after newer ones.
 - **Polling.** The processor checks for rows every `PollInterval`, so a quiet app still queries the table. Raise the interval if that matters more than latency.

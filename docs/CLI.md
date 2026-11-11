@@ -53,7 +53,7 @@ Available options:
 |---|---|
 | `result` | Domain methods return `Result` / `Result<T>` instead of throwing, endpoints compose them with `Map`/`Tap`, and `ResultExtensions` turn them into ProblemDetails responses. |
 | `outbox` | Integration events are stored with the data, in the same save, and delivered by a background processor with retries. Brings integration events with it. |
-| `inbox` | Each integration event handler runs once per event, even when it's delivered again. Needs the outbox or a queue; recommended with them. |
+| `inbox` | What each integration event handler saves is applied once per event, even when it's delivered again. Needs the outbox or a queue; recommended with them. |
 | `validation` | Request validation: FluentValidation validators next to the requests, run automatically before the handler; same error responses as the domain. |
 | `repository` | Repository / unit of work: endpoints use a repository per entity and `IUnitOfWork`, defined in Core, instead of `AppDbContext`. New features get their repository pair. |
 | `cqrs` | CQRS: endpoints send commands and queries to handlers in the slice; queries read through `IReadDb` without tracking. Choice `dispatcher`: `handlers` (default, a small dispatcher of its own) or `mediator` (the Mediator package, MIT): `--with cqrs:dispatcher=mediator`. |
@@ -124,7 +124,7 @@ It generates a complete slice across the three projects, plus its tests:
 - **Api**: CRUD endpoints (`POST /products`, `GET /products` (paged, newest first), `GET /products/{id}`, `PATCH /products/{id}/name`, `DELETE /products/{id}`)
 - **Tests**: `ProductTests` for the entity and `ProductEndpointsTests` for the endpoints. Solutions created before test projects existed don't get them.
 
-Nothing existing is edited. Endpoints, event handlers and EF configurations are picked up automatically, and the entity is reached through `context.Set<Product>()`, so `AppDbContext` stays as it is. The generated code follows the solution's options: in a solution with `result`, the feature uses `Result<T>`.
+Nothing existing is edited. Endpoints, event handlers and EF configurations are picked up automatically, and the entity is reached through `context.Set<Product>()` (with `repository`, through a generated `IProductRepository`), so `AppDbContext` stays as it is. The generated code follows the solution's options: in a solution with `result`, the feature uses `Result<T>`.
 
 | Option | Meaning |
 |---|---|
@@ -157,7 +157,7 @@ If one of your changes touches the same lines as an option, the affected files a
 
 Picking an option from a group the solution already has an option in **replaces** it (for example another database provider). Migrations are specific to a database provider, so the CLI reminds you to recreate them.
 
-Options that change the database (the outbox, the inbox, Identity, soft delete) print the migration to create after the merge, for example `dotnet ef migrations add AddOutbox --project src/Acme.Orders.Infrastructure`. The CLI doesn't run it for you.
+Options that change the database (the outbox, the inbox, Identity, soft delete, audit) print the migration to create after the merge, for example `dotnet ef migrations add AddOutbox --project src/Acme.Orders.Infrastructure`. The CLI doesn't run it for you.
 
 Options can't be removed, and their choices can't be changed after they're applied, yet.
 

@@ -4,8 +4,16 @@ A starter .NET 10 Web API that mixes Clean Architecture layering with vertical s
 
 "Pragmatic" means the layers separate what matters, the domain, but the code skips ceremony that doesn't pay off at this size:
 
+<!--#if (repository)-->
+- Endpoints work through a repository per entity and `IUnitOfWork`, both defined in Core; Infrastructure implements them with EF Core.
+<!--#else-->
 - The API references EF Core and uses `AppDbContext` directly. There are no repositories and no unit-of-work abstraction.
+<!--#endif-->
+<!--#if (cqrs)-->
+- Endpoints send commands and queries to handlers in the same slice. There is no pipeline around them.
+<!--#else-->
 - There is no MediatR or CQRS pipeline. Each endpoint holds its own handler logic.
+<!--#endif-->
 - Comments are kept to a minimum. Names should explain the code.
 
 ## Command-line tool
@@ -26,7 +34,7 @@ The options the solution was created with, each with its own documentation:
 - **Outbox**: integration events are stored with the data and delivered in the background, with retries. See [docs/outbox.md](docs/outbox.md) and [docs/integration-events.md](docs/integration-events.md).
 <!--#endif-->
 <!--#if (inbox)-->
-- **Inbox**: each integration event handler runs once per event, even when it's delivered again. See [docs/inbox.md](docs/inbox.md).
+- **Inbox**: what each integration event handler saves is applied once per event, even when it's delivered again. See [docs/inbox.md](docs/inbox.md).
 <!--#endif-->
 <!--#if (postgresql)-->
 - **PostgreSQL** instead of SQL Server, with snake_case names. See [docs/database.md](docs/database.md).
@@ -121,7 +129,11 @@ Dependencies point inwards: `Api → Infrastructure → Core`. Core has no packa
 ### Core (domain)
 
 - **`Entity`** is the abstract base class. It provides:
-  - an `Id` (a version-7 GUID, so keys are sortable by time)
+<!--#if (postgresql)-->
+  - an `Id` (a version-7 GUID, created in the application; PostgreSQL orders these by creation time)
+<!--#else-->
+  - an `Id` (a version-7 GUID, created in the application). SQL Server orders `uniqueidentifier` by its last bytes, so these keys are **not** in creation order there: order by `CreatedAt`, as the lists do
+<!--#endif-->
   - `CreatedAt`
   - the domain-event list (`Raise`, `DomainEvents`, `ClearDomainEvents`)
 
@@ -145,8 +157,16 @@ Classes that implement `IEndpoint` are found by reflection and registered throug
 Conventions:
 
 - **API-level errors live next to the features**, not in Core (`Features/<Area>/<Entity>Errors.cs`). "Not found" and "email already used" depend on the database, so they are not domain rules.
+<!--#if (cqrs)-->
+- **Reads** are queries. Their handlers read through `IReadDb.Query<T>()`, which doesn't track, with an inline `Select(...)` into the response record, so EF reads only the columns it needs. See [docs/cqrs.md](docs/cqrs.md).
+- **Lists are paged.** A list endpoint binds `[AsParameters] PaginationParameters paging` (`?pageNumber=2&pageSize=10`) and sends its values in the query; the query handler orders, reads one page with `.PaginateAsync(pageNumber, pageSize, cancellationToken)` and returns `page.ToResponse()`:
+<!--#elseif (repository)-->
+- **Reads** go through the entity's repository (`GetByIdAsync`, `GetPageAsync`). It returns whole entities, and the endpoint maps them to the response record. The trade-off is in [docs/repository.md](docs/repository.md).
+- **Lists are paged.** A list handler binds `[AsParameters] PaginationParameters paging` (`?pageNumber=2&pageSize=10`), reads one page with the repository's `GetPageAsync(...)` and maps it with `page.Map(...)`:
+<!--#else-->
 - **Reads** use `AsNoTracking()` and an inline `Select(...)` into the response record. EF then reads only the columns it needs. Mapping helpers such as `.From(entity)` are avoided because they load the whole entity first.
 - **Lists are paged.** A list handler binds `[AsParameters] PaginationParameters paging` (`?pageNumber=2&pageSize=10`), orders the query, reads one page with `.PaginateAsync(paging, cancellationToken)` and returns `page.ToResponse()`:
+<!--#endif-->
 
   ```json
   { "items": [ … ], "pageNumber": 2, "pageSize": 10, "totalCount": 57, "totalPages": 6, "hasPreviousPage": true, "hasNextPage": true }
@@ -163,18 +183,25 @@ Conventions:
 ### Infrastructure
 
 - **`AppDbContext`** has no `DbSet` per feature. Features reach their entities with `context.Set<T>()`, so adding one never edits `AppDbContext`.
+<!--#if (samples)-->
+  The sample features are the exception: they keep `Users` and `Tasks` as `DbSet`s.
+<!--#endif-->
 - **Type configurations** (`Persistence/Configuration/`) are found by scanning the assembly and hold only what EF can't work out by convention:
   - the table name (`ToTable(...)`), since there's no `DbSet` to give it
   - maximum lengths, which reuse the domain constants (`Product.NameMaxLength`, ...)
   - unique indexes and composite keys
 
-  EF already finds backing fields and foreign keys on its own, so there is no `Navigation` or `HasMany` for those.
+  EF already finds backing fields and foreign keys on its own, so a relationship is only configured when it needs something EF can't infer, such as a cascade.
 - **The save pipeline** (`Persistence/SaveChanges/`) is the only interceptor on the DbContext. `SaveChangesPipeline` runs every `ISaveChangesStep` it finds in the assembly, sorted by `Order`. A step can act at three moments:
   - **before the save**: its changes are saved together with everything else
   - **after the commit**: for work that must only happen if the save succeeded
   - **when the save fails**: to drop whatever it prepared
 
   Adding a step means adding a class; the pipeline doesn't change. Only `SaveChangesAsync` is supported.
+
+  Inside a transaction you open yourself, "after the commit" waits for your `CommitAsync`, and a rollback counts as a failed save.
+
+  The pipeline and its steps are scoped and keep state for **one `AppDbContext` per scope**. For work in parallel (`Task.WhenAll`), give each unit its own scope with `IServiceScopeFactory.CreateAsyncScope()` and resolve `AppDbContext` from it. Don't share one context, and don't create several from an `IDbContextFactory` in the same scope: their saves would share the pipeline's state.
 - **Domain events** are dispatched by `DomainEventsStep`, the first step, **before the save**, through the in-process `IPublisher`:
   - What the handlers change is saved **in the same save** as the change that raised the event. If a handler fails, **nothing is saved** and the client gets a 500.
   - Handlers can raise more events; those are dispatched in further rounds (at most 10).

@@ -56,4 +56,4 @@ Endpoints you wrote yourself keep using `AppDbContext` until you change them: ad
 ## Trade-offs
 
 - **Reads load whole entities.** Without the option, read endpoints select only the columns of their response. Here `GetByIdAsync` and `GetPageAsync` return entities, and the endpoint maps them, so every column is loaded, and `GetByIdAsync` tracks what it loads. For most tables this doesn't matter. Where it does, add a specific query to the entity's repository, or use CQRS, whose queries read without repositories.
-- **More types per entity** (an interface and a class), and a layer between the endpoint and EF Core. In return, endpoints only depend on Core, and the queries an entity supports are named in one place.
+- **More types per entity** (an interface and a class), and a layer between the endpoint and EF Core. In return, endpoints depend on Core (plus `PaginationParameters` for lists), and the queries an entity supports are named in one place.

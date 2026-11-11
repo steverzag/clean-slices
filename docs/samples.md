@@ -24,7 +24,7 @@ Use them as a reference for your own features, then delete them when you no long
 <!--#endif-->
   - the composite key and the `UserId` index on assignments
 
-  EF already finds backing fields and foreign keys on its own, so there is no `ToTable`, `Navigation` or `HasMany` for those.
+  EF already finds backing fields and foreign keys on its own, so a relationship is configured only where it needs something EF can't infer: the cascades from a task and from a user to the assignments. The assignments also get their table name, since nothing else gives it.
 - **Event handlers**:
   - logging handlers for the created, completed and deleted events
   - `UnassignDeletedUserFromTasksHandler`, which removes a deleted user from every task it was assigned to, in the same save as the delete
@@ -63,7 +63,7 @@ Three domain events are turned into integration events (see [integration-events.
 | PATCH  | `/users/{id}/email`               | `{ email }` (409 if the email is used) |
 | DELETE | `/users/{id}`                     | Delete a user (also unassigns them from their tasks) |
 
-`src/CleanSlices.Api/CleanSlices.Api.http` has ready-made requests for all of them.
+`src/CleanSlices.Api/CleanSlices.Api.http` has ready-made requests for some of them.
 <!--#if (idempotency)-->
 
 The two creates (`POST /tasks`, `POST /users`) accept an `Idempotency-Key` header (see [idempotency.md](idempotency.md)): a user creation retried with the same key gets the first response instead of a 409 for the email.
@@ -78,7 +78,7 @@ Users and tasks are soft-deletable: deleting one keeps its row with `DeletedAt`,
 <!--#endif-->
 <!--#if (audit)-->
 
-Users and tasks are audited (see [audit.md](audit.md)); `User.Email` is `[NotAudited]`, so the snapshots don't copy it.
+Users and tasks are audited (see [audit.md](audit.md)); `User.Email` is `[NotAudited]`, so the snapshots don't copy it. A task's user assignments are not audited: `TaskItemUserAssignment` isn't `IAuditable`.
 <!--#endif-->
 <!--#if (signalr)-->
 

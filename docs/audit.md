@@ -32,9 +32,21 @@ Changes are recorded from then on. A row that existed before has no `Added` entr
 To leave a property out of the snapshots, mark it `[NotAudited]`: personal data you don't want copied, or large values.
 
 <!--#if (samples)-->
-In the samples, tasks and users are audited, and `User.Email` is `[NotAudited]`.
+In the samples, tasks and users are audited, and `User.Email` is `[NotAudited]`. A task's user assignments are not audited.
 
 <!--#endif-->
+## The table
+
+<!--#if (postgresql)-->
+The table, `audit_entries`, is created by your migrations:
+<!--#else-->
+`AuditEntries` is created by your migrations:
+<!--#endif-->
+
+```powershell
+dotnet ef migrations add AddAudit --project src/CleanSlices.Infrastructure
+```
+
 ## Reading the history
 
 ```csharp
@@ -51,6 +63,8 @@ The index on `(EntityType, EntityId, Timestamp)` makes this cheap. "Created by" 
 - **Two full snapshots per change** take more space than a list of changed values, but each entry stands on its own, and the first change to an older row is complete.
 - **`Before` is right for entities loaded from the database and then changed**, which is what the handlers do. An entity attached without loading (`context.Update(detached)`) has no original values to record.
 - **Related collections aren't in the snapshot.** Audit the related entities themselves (give them the marker).
+- **Values the database sets aren't in `After`.** The snapshot is taken before the save, so an identity key, a default or a computed column still has its client-side value. The entities here set `Id` and `CreatedAt` in the application, so they aren't affected.
+- **Owned and complex types aren't in the snapshot**, and a change to only an owned value writes no entry.
 - **`EntityType` is the class name**: renaming the class splits its history. Update the old entries when you rename.
 - **Bulk operations** (`ExecuteUpdate`, `ExecuteDelete`) skip the save pipeline and aren't audited.
 - **Personal data.** The snapshots copy what they audit. Use `[NotAudited]`, and include `AuditEntries` when you purge a person's data (GDPR):

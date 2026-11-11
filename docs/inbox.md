@@ -1,6 +1,6 @@
 # Inbox
 
-Integration events are delivered **at least once**, so a handler can be called again for an event it already handled. The inbox makes each handler run **once per event**. Handlers don't change: it wraps them all (`Inbox/InboxFilter.cs`).
+Integration events are delivered **at least once**, so a handler can be called again for an event it already handled. The inbox makes what each handler saves apply **once per event**. The handler's code, and any external call in it, can still run more than once: after a failure, or when two instances get the same event at the same moment. Handlers don't change: it wraps them all (`Inbox/InboxFilter.cs`).
 
 ## How it works
 
@@ -29,3 +29,5 @@ The table, `processed_messages`, is created by your migrations:
 ```powershell
 dotnet ef migrations add AddInbox --project src/CleanSlices.Infrastructure
 ```
+
+Until it exists, every handler fails before it runs, so every event ends up failed after its retries, and the cleanup logs an error every hour.

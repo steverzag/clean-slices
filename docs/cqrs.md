@@ -40,14 +40,14 @@ public class UpdateProductName : IEndpoint
 | `IQuery<TResponse>` | A read |
 | `ICommandHandler<TCommand>`, `ICommandHandler<TCommand, TResponse>`, `IQueryHandler<TQuery, TResponse>` | Do the work. Registered automatically |
 | `ISender` | `Send(command)` / `Send(query)` finds the handler and calls it. Endpoints only take `ISender` |
-| `IReadDb` | What queries read from: `Query<T>()`, never tracked, so a query can't change and save anything |
+| `IReadDb` | What queries read from: `Query<T>()`, never tracked. It is the request's `AppDbContext` behind a narrower interface: it keeps queries from tracking, it doesn't make writing impossible |
 
 <!--#if (mediator)-->
 The dispatcher is the [Mediator](https://github.com/martinothamar/Mediator) package (MIT). Its source generator finds the handlers at build time; `Configuration/Cqrs/CqrsRegistration.cs` registers them with a scoped lifetime, because handlers use the request's database context.
 
 Mediator also has `INotification`, `INotificationHandler<T>` and `IPublisher`. Domain events don't use them: they use the solution's own interfaces of the same names, in `Core/Messages`, and are dispatched by the save pipeline as before. The two sets never meet in generated code (Mediator's `global using` is only in the Api, which doesn't use the domain-event interfaces). If an Api file imports `Core.Messages`, the compiler reports the names as ambiguous (`CS0104`); write the full name, or add an alias such as `using DomainPublisher = CleanSlices.Core.Messages.IPublisher;`.
 <!--#else-->
-The dispatcher is a small one of its own, in `Configuration/Cqrs/` (`Messages.cs`, `Sender.cs`): no package. Handlers are found by scanning the Api assembly. It uses the names and shapes of the [Mediator](https://github.com/martinothamar/Mediator) package, so switching to it later changes the package and one `global using` line, not the slices.
+The dispatcher is a small one of its own, in `Configuration/Cqrs/` (`Messages.cs`, `Sender.cs`): no package. Handlers are found by scanning the Api assembly. It uses the names and shapes of the [Mediator](https://github.com/martinothamar/Mediator) package, so switching to it later leaves the slices alone: it changes the package, one `global using` line and `CqrsRegistration.cs`, and removes `Messages.cs`, `Sender.cs` and their tests.
 <!--#endif-->
 
 `Configuration/Cqrs/CqrsUsings.cs` makes the interfaces available everywhere with one `global using`, so slices don't name the dispatcher.
