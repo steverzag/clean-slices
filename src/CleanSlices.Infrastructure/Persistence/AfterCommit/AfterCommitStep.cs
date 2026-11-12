@@ -10,15 +10,16 @@ internal sealed class AfterCommitStep(AfterCommitActions actions, ILogger<AfterC
 	public int Order => 1000;
 
 	// The data is already saved: a failing action is logged, and the others still run.
+	// Not with the request's token: a client that has gone must not stop what follows its own commit.
 	public async ValueTask AfterCommitAsync(DbContext context, CancellationToken cancellationToken)
 	{
 		foreach (var action in actions.TakeAll())
 		{
 			try
 			{
-				await action(cancellationToken);
+				await action(CancellationToken.None);
 			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
+			catch (Exception ex)
 			{
 				logger.LogError(ex, "An action queued to run after the commit failed; the data was saved");
 			}

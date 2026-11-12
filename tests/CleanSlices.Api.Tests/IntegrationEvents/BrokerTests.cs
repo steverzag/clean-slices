@@ -53,7 +53,7 @@ public class BrokerTests(ApiFactory factory)
 		await using var scope = factory.Services.CreateAsyncScope();
 
 		// As inside a save, from a domain event handler: the save pipeline's first step marks it.
-		scope.ServiceProvider.GetRequiredService<AfterCommitActions>().IsSaving = true;
+		scope.ServiceProvider.GetRequiredService<AfterCommitActions>().Start(scope.ServiceProvider.GetRequiredService<AppDbContext>());
 		await scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>().Publish(new TestEvent(testId), Ct);
 		await Task.Delay(500, Ct);
 		Assert.Equal(0, RecordingHandler.DeliveriesOf(testId));

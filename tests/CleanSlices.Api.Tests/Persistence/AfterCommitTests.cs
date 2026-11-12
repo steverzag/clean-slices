@@ -63,20 +63,18 @@ public class AfterCommitTests
 	}
 
 	[Fact]
-	public async Task A_save_is_in_progress_from_the_first_step_until_it_ends()
+	public async Task Actions_still_run_when_the_request_was_cancelled_after_its_commit()
 	{
-		var step = new SaveInProgressStep(_actions);
-		Assert.False(_actions.IsSaving);
+		_actions.Enqueue(token =>
+		{
+			token.ThrowIfCancellationRequested();
+			_ran.Add("sent");
+			return Task.CompletedTask;
+		});
 
-		await step.BeforeSaveAsync(null!, TestContext.Current.CancellationToken);
-		Assert.True(_actions.IsSaving);
-		await step.AfterCommitAsync(null!, TestContext.Current.CancellationToken);
-		Assert.False(_actions.IsSaving);
+		await Step.AfterCommitAsync(null!, new CancellationToken(canceled: true));
 
-		await step.BeforeSaveAsync(null!, TestContext.Current.CancellationToken);
-		await step.SaveFailedAsync(null!, TestContext.Current.CancellationToken);
-		Assert.False(_actions.IsSaving);
-		Assert.Equal(int.MinValue, step.Order);
+		Assert.Equal(["sent"], _ran);
 	}
 
 	private void Enqueue(string name) => _actions.Enqueue(_ =>
@@ -91,6 +89,64 @@ public class AfterCommitPipelineTests(ApiFactory factory)
 	private bool _ran;
 
 	private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+	[Fact]
+	public async Task A_save_is_in_progress_from_the_first_step_until_it_ends()
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+		var actions = scope.ServiceProvider.GetRequiredService<AfterCommitActions>();
+		var step = new SaveInProgressStep(actions);
+		Assert.False(actions.IsSaving);
+
+		await step.BeforeSaveAsync(context, Ct);
+		Assert.True(actions.IsSaving);
+		await step.AfterCommitAsync(context, Ct);
+		Assert.False(actions.IsSaving);
+
+		await step.BeforeSaveAsync(context, Ct);
+		await step.SaveFailedAsync(context, Ct);
+		Assert.False(actions.IsSaving);
+		Assert.Equal(int.MinValue, step.Order);
+	}
+
+	[Fact]
+	public async Task A_transaction_that_ends_without_a_commit_ends_the_save()
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var context = Start(scope);
+		var afterCommit = scope.ServiceProvider.GetRequiredService<IAfterCommit>();
+
+		await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+		{
+			await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+			await context.SaveChangesAsync(Ct);
+			Assert.True(afterCommit.IsSaving);
+		});
+
+		Assert.False(afterCommit.IsSaving);
+		await context.SaveChangesAsync(Ct);
+		Assert.False(_ran);
+	}
+
+	[Fact]
+	public async Task A_synchronous_rollback_ends_the_save()
+	{
+		await using var scope = factory.Services.CreateAsyncScope();
+		var context = Start(scope);
+		var afterCommit = scope.ServiceProvider.GetRequiredService<IAfterCommit>();
+
+		await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+		{
+			await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+			await context.SaveChangesAsync(Ct);
+			transaction.Rollback();
+		});
+
+		Assert.False(afterCommit.IsSaving);
+		await context.SaveChangesAsync(Ct);
+		Assert.False(_ran);
+	}
 
 	[Fact]
 	public async Task Inside_a_transaction_queued_actions_wait_for_its_commit()

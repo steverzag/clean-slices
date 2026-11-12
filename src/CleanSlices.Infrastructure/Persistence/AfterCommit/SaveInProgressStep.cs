@@ -11,19 +11,19 @@ internal sealed class SaveInProgressStep(AfterCommitActions actions) : ISaveChan
 
 	public ValueTask BeforeSaveAsync(DbContext context, CancellationToken cancellationToken)
 	{
-		actions.IsSaving = true;
+		actions.Start(context);
 		return ValueTask.CompletedTask;
 	}
 
 	public ValueTask AfterCommitAsync(DbContext context, CancellationToken cancellationToken)
 	{
-		actions.IsSaving = false;
+		actions.End();
 		return ValueTask.CompletedTask;
 	}
 
 	public ValueTask SaveFailedAsync(DbContext context, CancellationToken cancellationToken)
 	{
-		actions.IsSaving = false;
+		actions.End();
 		return ValueTask.CompletedTask;
 	}
 }
