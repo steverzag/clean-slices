@@ -143,6 +143,7 @@ Plus the **`fusioncache-redis` glue unit**, added when both are selected: Redis 
 - **AppHost**: two parameters (`<app>-entra-tenant-id`, `<app>-entra-client-id`) passed to the API as environment variables; the dashboard asks for them on the first run. Not run: it needs a tenant.
 - **Tests**: no tenant. `ApiFactory` signs its own tokens (HMAC test key, the option's v2 issuer and client ID, `oid` different from `sub`, `roles` for the admin) and replaces only the metadata: `options.ConfigurationManager` becomes a `StaticConfigurationManager` in a post-configure (setting `options.Configuration` there is too late: JwtBearer's own post-configure has already created a manager that fetches Entra's metadata, and every token got 401). The same `AuthenticationTests` run; the user-ID test expects `oid` (sabotage-proved).
 - `.http`: `@token`, pasted from `az account get-access-token` (the docs say how to authorize the Azure CLI on the API).
+- **After the critique** (`acme-test/reports/entra.md`): any app in the tenant can get a token for the API's audience, so `OnTokenValidated` now also requires the `Scope` in `scp` or any app role in `roles`, the check Identity.Web makes by default. It is in authentication, not in the fallback policy, so endpoints with their own policies are covered too; `AddLoginRequired()` stays shared. It also fails tokens without `oid` instead of keeping `sub`, and reads short and mapped claim names, so turning off `MapInboundClaims` doesn't break it. `Events.OnTokenValidated` is set rather than replacing `Events`. New `AppIdUri` setting (default `api://{client-id}`) for a custom Application ID URI, used as audience and in the OpenAPI scope. Kept `x-scalar-client-id` with the API's own client ID (the critique hadn't seen the Scalar docs); `docs/authentication.md` step 4 now agrees with `docs/api-reference.md`. Docs: scopes vs. app roles, *Assignment required?*, groups need P1, public cloud only. Declined: a per-endpoint OpenAPI security requirement (cosmetic) and renaming `license.notice` (the Service Bus, Redis and Seq notices use it the same way). Tests: wrong scope and app-only without roles get 401, app-only with a role gets 200, no `oid` gets 401.
 
 **As built (ASP.NET Core Identity).**
 
@@ -157,7 +158,7 @@ Plus the **`fusioncache-redis` glue unit**, added when both are selected: Redis 
 | Option | How | Local development |
 |---|---|---|
 | Keycloak | The API validates JWTs (the standard `AddJwtBearer`: Aspire's Keycloak packages are preview-only) | The AppHost runs Keycloak as a plain container and imports a realm with a client and two test users |
-| Entra ID | The API validates JWTs (`Microsoft.Identity.Web`) | A tenant is needed; its IDs are settings to fill in |
+| Entra ID | The API validates JWTs (the standard `AddJwtBearer`, see *As built*) | A tenant is needed; its IDs are settings to fill in |
 | ASP.NET Core Identity | The API stores users; `MapIdentityApi` adds register and login endpoints | Works immediately; `AppDbContext` inherits `IdentityDbContext` (a conditional) |
 
 **Design.**

@@ -164,9 +164,19 @@ The API validates the access tokens Entra ID issues for your app registration (J
 In the Entra admin center (*Identity › Applications › App registrations*), or with `az ad app create`:
 
 1. **Register an application** for the API, single tenant. Its *Application (client) ID* and *Directory (tenant) ID* are the two settings below.
-2. **Expose an API**: set the Application ID URI (`api://<client-id>` by default) and add a scope named `access_as_user`.
-3. **App roles**: add a role with the value `admin` (allowed member types: users/groups), then assign it to users under *Enterprise applications › your app › Users and groups*. Assigned roles arrive in the token's `roles` claim and become role claims.
-4. For a client that signs users in (a browser app, an API reference page), register it, add the `access_as_user` scope under its *API permissions*, and let it sign users in with the authorization code flow and PKCE.
+2. **Expose an API**: set the Application ID URI (`api://<client-id>` by default; if you choose another, set `AppIdUri` below) and add a scope named `access_as_user`.
+3. **App roles**: add a role with the value `admin` (allowed member types: users), then assign it to users under *Enterprise applications › your app › Users and groups*. Assigning it to groups needs Entra ID P1. Assigned roles arrive in the token's `roles` claim and become role claims.
+4. For a client that signs users in (a browser app), register it, add the `access_as_user` scope under its *API permissions*, and let it sign users in with the authorization code flow and PKCE. API reference pages are the exception: the OpenAPI document names the API's own client ID (`x-scalar-client-id`), so a page signs in with the API's registration once that registration has a *Single-page application* platform with the page's address as redirect URI.
+5. Optionally, under *Enterprise applications › your app › Properties*, set **Assignment required?** to *Yes*: Entra then issues tokens for the API only to the users and apps assigned to it.
+
+### Scopes and app roles
+
+Any app in the tenant can ask Entra for a token for your API, so a valid signature, issuer and audience aren't enough. The API accepts a token only if it has one of:
+
+- **the `access_as_user` scope** in `scp`: a *delegated* token, for a user signed in through a client that was granted the scope;
+- **an app role** in `roles`: a role assigned to the user, or an *application permission* granted to an app that calls with its own identity (client credentials, no user).
+
+Anything else gets 401, as does a token without an object ID (`oid`). The roles of users and apps share one claim: an app role whose allowed member types include *Applications* can be granted to apps, and then `RequireRole("admin")` lets that app through as well. Keep the roles meant for people as *Users* only. An app's token has `idtyp` = `app`, if an endpoint needs to tell them apart.
 
 ### Settings
 
@@ -174,12 +184,13 @@ In the Entra admin center (*Identity › Applications › App registrations*), o
 |---|---|---|
 | `Authentication:Entra:TenantId` | – (required) | The directory (tenant) ID |
 | `Authentication:Entra:ClientId` | – (required) | The API's application (client) ID |
-| `Authentication:Entra:Instance` | `https://login.microsoftonline.com/` | Another cloud's login URL, if needed |
-| `Authentication:Entra:Scope` | `access_as_user` | The scope the OpenAPI document asks for |
+| `Authentication:Entra:Instance` | `https://login.microsoftonline.com/` | The login URL; only the public cloud is supported (v1 tokens must come from `sts.windows.net`) |
+| `Authentication:Entra:Scope` | `access_as_user` | The scope a user's token must have, and the one the OpenAPI document asks for |
+| `Authentication:Entra:AppIdUri` | `api://<client-id>` | The Application ID URI, if you set another one |
 
 The API refuses to start without the tenant and client IDs. With the AppHost you don't set them on the API: on the first run the dashboard asks for the parameters `cleanslices-entra-tenant-id` and `cleanslices-entra-client-id`, keeps them in the AppHost's user secrets, and passes them to the API. Without the AppHost, put them in the API's user secrets or environment (`Authentication__Entra__TenantId`, ...).
 
-Tokens are accepted when Entra issued them for the tenant, in either version (v1 tokens come from `https://sts.windows.net/<tenant-id>/`, v2 from `…/<tenant-id>/v2.0`, depending on the registration's *accessTokenAcceptedVersion*), and when their audience is the client ID or `api://<client-id>`.
+Tokens are accepted when Entra issued them for the tenant, in either version (v1 tokens come from `https://sts.windows.net/<tenant-id>/`, v2 from `…/<tenant-id>/v2.0`, depending on the registration's *accessTokenAcceptedVersion*), and when their audience is the client ID or the Application ID URI.
 
 ### Getting a token
 
@@ -255,7 +266,7 @@ client.DefaultRequestHeaders.Authorization = null;
 The tests run Keycloak in a container (Testcontainers) with the same realm file as the AppHost.
 <!--#endif-->
 <!--#if (entra)-->
-The tests don't call Entra ID: the test factory signs its own tokens and the API trusts only that key. Everything else is the real validation (issuer, audience, roles, the object ID as the user ID); only fetching Entra's signing keys isn't tested.
+The tests don't call Entra ID: the test factory signs its own tokens and the API trusts only that key. Everything else is the real validation (issuer, audience, the scope or app role, roles, the object ID as the user ID); only fetching Entra's signing keys isn't tested.
 <!--#endif-->
 <!--#if (identity)-->
 The test users register and log in through `/account/register` and `/account/login`; the admin gets its role through `UserManager`. The test hosts share their Data Protection keys, so a token works on every host a test starts.

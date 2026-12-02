@@ -148,6 +148,36 @@ public class AuthenticationTests(ApiFactory factory) : IAsyncDisposable
 		Assert.Equal(HttpStatusCode.OK, asAdmin.StatusCode);
 		Assert.Equal(HttpStatusCode.Forbidden, asUser.StatusCode);
 	}
+#if (entra)
+
+	[Fact]
+	public async Task Tokens_need_the_API_scope_or_an_app_role()
+	{
+		var user = ApiFactory.ObjectId(TestUsers.User);
+		var app = Guid.NewGuid().ToString();
+		var otherScope = await StartAsync(factory.SignEntraToken(new() { ["oid"] = user, ["scp"] = "some.other.scope" }));
+		var appWithoutPermission = await StartAsync(factory.SignEntraToken(new() { ["oid"] = app, ["idtyp"] = "app" }));
+		var appWithPermission = await StartAsync(factory.SignEntraToken(new() { ["oid"] = app, ["idtyp"] = "app", ["roles"] = new[] { TestUsers.AdminRole } }));
+
+		var withOtherScope = await otherScope.GetAsync("/me", TestContext.Current.CancellationToken);
+		var withoutPermission = await appWithoutPermission.GetAsync("/me", TestContext.Current.CancellationToken);
+		var withPermission = await appWithPermission.GetAsync("/me", TestContext.Current.CancellationToken);
+
+		Assert.Equal(HttpStatusCode.Unauthorized, withOtherScope.StatusCode);
+		Assert.Equal(HttpStatusCode.Unauthorized, withoutPermission.StatusCode);
+		Assert.Equal(HttpStatusCode.OK, withPermission.StatusCode);
+	}
+
+	[Fact]
+	public async Task Tokens_without_an_object_ID_get_401()
+	{
+		var client = await StartAsync(factory.SignEntraToken(new() { ["sub"] = "pairwise-subject", ["scp"] = new EntraOptions().Scope }));
+
+		var response = await client.GetAsync("/me", TestContext.Current.CancellationToken);
+
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+	}
+#endif
 
 	private static HttpClient Anonymous(HttpClient client)
 	{

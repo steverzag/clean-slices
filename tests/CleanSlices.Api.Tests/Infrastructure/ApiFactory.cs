@@ -238,7 +238,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 #if (entra)
 
 	// The tests can't log in to a tenant: they sign their own tokens, and the API trusts only that key and issuer.
-	// Everything else is the real validation: issuer, audience, roles, and the object ID as the user ID.
+	// Everything else is the real validation: issuer, audience, the scope or app role, roles, and the object ID as the user ID.
 	public void UseEntraSettings(IConfiguration configuration)
 	{
 		configuration[$"{EntraOptions.Section}:TenantId"] = TestEntra.TenantId;
@@ -260,13 +260,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 			["sub"] = $"subject-of-{username}",
 			["oid"] = ObjectId(username),
 			["name"] = username,
+			["scp"] = TestEntra.Scope,
 		};
 		if (username == TestUsers.Admin)
 		{
 			claims["roles"] = new[] { TestUsers.AdminRole };
 		}
 
-		var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+		return Task.FromResult(SignEntraToken(claims));
+	}
+
+	// A token for the test tenant and the API's audience, with exactly these claims.
+	public string SignEntraToken(Dictionary<string, object> claims) =>
+		new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
 		{
 			Issuer = TestEntra.Authority,
 			Audience = TestEntra.ClientId,
@@ -274,9 +280,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 			Expires = DateTime.UtcNow.AddHours(1),
 			SigningCredentials = new SigningCredentials(_signingKey, SecurityAlgorithms.HmacSha256),
 		});
-
-		return Task.FromResult(token);
-	}
 
 	public Task<string> UserIdAsync(string username) => Task.FromResult(ObjectId(username));
 

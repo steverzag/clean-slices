@@ -11,7 +11,7 @@ The OpenAPI document describes the Keycloak login (OAuth2, authorization code wi
 <!--#elseif (entra)-->
 ## Signing in
 
-The OpenAPI document describes the Entra ID login (OAuth2, authorization code with PKCE, the `access_as_user` scope) and names the client (`x-scalar-client-id`: the API's client ID). For the *Authorize* button to work, the app registration must allow the page: under *Authentication*, add a *Single-page application* platform with the page's address as redirect URI (`https://localhost:7155/scalar/`, as the browser shows it).
+The OpenAPI document describes the Entra ID login (OAuth2, authorization code with PKCE, the `access_as_user` scope, under the Application ID URI) and names the client (`x-scalar-client-id`: the API's client ID). For the *Authorize* button to work, the app registration must allow the page: under *Authentication*, add a *Single-page application* platform with the page's address as redirect URI (`https://localhost:7155/scalar/`, as the browser shows it).
 <!--#elseif (identity)-->
 ## Signing in
 

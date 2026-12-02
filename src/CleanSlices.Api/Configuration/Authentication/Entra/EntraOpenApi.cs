@@ -26,7 +26,7 @@ internal sealed class EntraOpenApi(EntraOptions entra) : IOpenApiDocumentTransfo
 				{
 					AuthorizationUrl = new Uri($"{endpoints}/authorize"),
 					TokenUrl = new Uri($"{endpoints}/token"),
-					Scopes = new Dictionary<string, string> { [$"api://{entra.ClientId}/{entra.Scope}"] = "Call the API as the signed-in user" },
+					Scopes = new Dictionary<string, string> { [$"{entra.AppIdUri}/{entra.Scope}"] = "Call the API as the signed-in user" },
 					// Read by API reference pages such as Scalar, which can then sign in with this client.
 					Extensions = new Dictionary<string, IOpenApiExtension>
 					{
