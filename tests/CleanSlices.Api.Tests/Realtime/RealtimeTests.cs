@@ -1,7 +1,9 @@
 #if (signalr)
+#if (samples || authentication)
+using System.Net;
+#endif
 using System.Text.Json;
 //#if (samples)
-using System.Net;
 using CleanSlices.Api.Features.Tasks;
 //#endif
 using CleanSlices.Api.Configuration.Realtime;
@@ -12,6 +14,11 @@ using CleanSlices.Api.Tests.Infrastructure;
 //#if (samples)
 using CleanSlices.Core.Domain.Tasks;
 using CleanSlices.Core.Messages;
+//#endif
+#if (signalr_redis)
+using CleanSlices.Infrastructure;
+#endif
+//#if (samples)
 using CleanSlices.Infrastructure.EventHandlers.TaskItems;
 //#endif
 using CleanSlices.Infrastructure.Realtime;
@@ -25,7 +32,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CleanSlices.Api.Tests.Realtime;
 
+#if (authentication)
 // The tests connect over WebSockets to the in-memory server, with the token in the query string as browsers send it.
+#else
+// The tests connect over WebSockets to the in-memory server.
+#endif
 public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 {
 	private const string Probe = "Probe";
@@ -43,6 +54,19 @@ public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 		await SendAsync(factory, notifier => notifier.SendToAllAsync(Probe, new { id }));
 
 		await received.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+	}
+
+	[Fact]
+	public async Task Enums_are_sent_as_strings_as_over_http()
+	{
+		var connection = await ConnectAsync(factory);
+		var id = Guid.NewGuid();
+		var received = Receive(connection, Probe, id);
+
+		await SendAsync(factory, notifier => notifier.SendToAllAsync(Probe, new { id, day = DayOfWeek.Monday }));
+
+		var message = await received.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+		Assert.Equal("Monday", message.GetProperty("day").GetString());
 	}
 	//#if (samples)
 
@@ -84,7 +108,12 @@ public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 	[Fact]
 	public async Task A_connection_without_a_login_is_refused()
 	{
-		await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(factory, login: false));
+		var anonymous = factory.CreateClient();
+		anonymous.DefaultRequestHeaders.Authorization = null;
+
+		var response = await anonymous.PostAsync($"{RealtimeRegistration.NotificationsHubPath}/negotiate?negotiateVersion=1", null, TestContext.Current.CancellationToken);
+
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
 	}
 
 	[Fact]
@@ -114,12 +143,25 @@ public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 
 		await received.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 	}
+
+	// Without a limit, each send waited for Redis to give up: 12 seconds and more.
+	[Fact]
+	public async Task A_send_gives_up_quickly_when_redis_is_down()
+	{
+		await using var down = factory.WithWebHostBuilder(builder =>
+			builder.UseSetting($"ConnectionStrings:{InfrastructureRegistration.CacheConnectionName}", "localhost:1"));
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+
+		await Assert.ThrowsAsync<TimeoutException>(() => SendAsync(down, notifier => notifier.SendToAllAsync(Probe, new { id = Guid.NewGuid() })));
+
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"The send took {watch.Elapsed}.");
+	}
 #endif
 
-	private async Task<HubConnection> ConnectAsync(WebApplicationFactory<Program> host, bool login = true)
+	private async Task<HubConnection> ConnectAsync(WebApplicationFactory<Program> host)
 	{
 #if (authentication)
-		var token = login ? await factory.LoginAsync(TestUsers.User) : null;
+		var token = await factory.LoginAsync(TestUsers.User);
 #endif
 		var server = host.Server;
 		var connection = new HubConnectionBuilder()
@@ -131,10 +173,7 @@ public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 				{
 					var uri = context.Uri;
 #if (authentication)
-					if (token is not null)
-					{
-						uri = new UriBuilder(uri) { Query = $"access_token={Uri.EscapeDataString(token)}" }.Uri;
-					}
+					uri = new UriBuilder(uri) { Query = $"access_token={Uri.EscapeDataString(token)}" }.Uri;
 #endif
 					return await server.CreateWebSocketClient().ConnectAsync(uri, cancellationToken);
 				};

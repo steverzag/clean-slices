@@ -1,4 +1,5 @@
 #if (signalr)
+using System.Text.Json.Serialization;
 #if (signalr_redis)
 using CleanSlices.Infrastructure;
 #endif
@@ -18,13 +19,19 @@ public static class RealtimeRegistration
 	{
 		public IHostApplicationBuilder AddRealtime()
 		{
+			var signalR = builder.Services.AddSignalR()
+				.AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 #if (signalr_redis)
-			// Every instance publishes to Redis, so a client connected to any instance gets the message.
-			builder.Services.AddSignalR().AddStackExchangeRedis(
+
+			signalR.AddStackExchangeRedis(
 				builder.Configuration.GetConnectionString(InfrastructureRegistration.CacheConnectionName)!,
-				options => options.Configuration.ChannelPrefix = RedisChannel.Literal("cleanslices"));
-#else
-			builder.Services.AddSignalR();
+				options =>
+				{
+					options.Configuration.ChannelPrefix = RedisChannel.Literal("cleanslices");
+
+					// Keeps reconnecting in the background: otherwise every send waits for a new connection attempt.
+					options.Configuration.AbortOnConnectFail = false;
+				});
 #endif
 			builder.Services.AddScoped<IRealtimeNotifier, SignalRNotifier>();
 
@@ -57,7 +64,12 @@ public static class RealtimeRegistration
 #endif
 		public WebApplication MapRealtime()
 		{
+#if (authentication)
+			// A connection would otherwise outlive its token.
+			app.MapHub<NotificationsHub>(NotificationsHubPath, options => options.CloseOnAuthenticationExpiration = true);
+#else
 			app.MapHub<NotificationsHub>(NotificationsHubPath);
+#endif
 			return app;
 		}
 	}

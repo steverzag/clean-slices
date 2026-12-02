@@ -98,7 +98,6 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 #if (authentication)
-// After the status code pages, so 401 and 403 get a ProblemDetails body.
 #if (signalr)
 app.UseHubAccessTokens();
 #endif
