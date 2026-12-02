@@ -181,7 +181,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 			.SetApplicationName("CleanSlices.Api.Tests")
 			.PersistKeysToFileSystem(new DirectoryInfo(_tokenKeys));
 
-	// The test users register and log in through the API's own endpoints; the admin gets the role directly.
+	// The test users register and log in through the API's own endpoints; the admin gets the role from the make-admin command.
 	public async Task<string> LoginAsync(string username)
 	{
 		await _logins.WaitAsync(TestContext.Current.CancellationToken);
@@ -196,7 +196,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 			await client.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/register", new { email, password }, TestContext.Current.CancellationToken);
 			if (username == TestUsers.Admin)
 			{
-				await AddToAdminsAsync(email);
+				await Services.MakeAdminAsync(email);
 			}
 
 			using var response = await client.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/login", new { email, password }, TestContext.Current.CancellationToken);
@@ -217,22 +217,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 		var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 		var user = await users.FindByEmailAsync($"{username}@example.com");
 		return user?.Id ?? throw new InvalidOperationException($"The test user {username} isn't registered.");
-	}
-
-	private async Task AddToAdminsAsync(string email)
-	{
-		using var scope = Services.CreateScope();
-		var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-		var user = await users.FindByEmailAsync(email)
-			?? throw new InvalidOperationException($"{email} wasn't registered.");
-		if (!await users.IsInRoleAsync(user, AppRoles.Admin))
-		{
-			var result = await users.AddToRoleAsync(user, AppRoles.Admin);
-			if (!result.Succeeded)
-			{
-				throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Description)));
-			}
-		}
 	}
 #endif
 #if (entra)
@@ -477,6 +461,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 #endif
 #if (keycloak)
 		await _keycloak.DisposeAsync();
+#endif
+#if (identity)
+		if (Directory.Exists(_tokenKeys))
+		{
+			Directory.Delete(_tokenKeys, recursive: true);
+		}
 #endif
 	}
 }

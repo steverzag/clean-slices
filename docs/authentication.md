@@ -2,6 +2,10 @@
 
 **Every endpoint requires a login.** A fallback policy requires an authenticated user wherever an endpoint doesn't say otherwise, so new features are protected without doing anything. A request without a valid token gets 401, and a logged-in user without the required role gets 403, both as ProblemDetails.
 
+<!--#if (identity)-->
+**A login is not authorization.** Anyone can create an account at `/account/register`, so with only the fallback policy a stranger can register and then call every endpoint, deletes included. Before going live, decide what each endpoint needs beyond a login, such as a role (see *Roles*).
+
+<!--#endif-->
 Only the health checks (`/health`, `/alive`, Development only) and the OpenAPI document allow anonymous access. To open an endpoint of your own, add `.AllowAnonymous()` in its `Register`:
 
 ```csharp
@@ -153,7 +157,6 @@ Outside Development the authority must use HTTPS.
 - The password grant is enabled on the realm's client only for tests and local requests; turn it off (`directAccessGrantsEnabled`) in a real realm. Browser apps use the authorization code flow with PKCE.
 - `start-dev` uses an in-memory database and HTTP. A real Keycloak runs with `start`, its own database and HTTPS.
 <!--#endif-->
-
 <!--#if (entra)-->
 ## Microsoft Entra ID
 
@@ -207,7 +210,6 @@ Paste the token into `@token` at the top of `src/CleanSlices.Api/CleanSlices.Api
 
 The option only validates tokens, for one tenant. For calling other APIs on the user's behalf (Microsoft Graph, your own services) or for accepting several tenants, use `Microsoft.Identity.Web` (`AddMicrosoftIdentityWebApi`) instead: it adds token acquisition and multi-tenant issuer checks, at the cost of more dependencies.
 <!--#endif-->
-
 <!--#if (identity)-->
 ## ASP.NET Core Identity
 
@@ -218,6 +220,10 @@ dotnet ef migrations add AddIdentity --project src/CleanSlices.Infrastructure
 ```
 
 `AppUser` (`Infrastructure/Identity/`) is the login account, not a domain entity; add profile fields to it if you need them. Its ID is Identity's string key, which is what `ICurrentUser.UserId` returns.
+<!--#if (samples)-->
+
+The sample's `AppDbContext.Users` are the domain's users, not the logins: it hides `IdentityDbContext.Users`. The accounts are `Set<AppUser>()`, in `AspNetUsers`.
+<!--#endif-->
 
 ### Endpoints
 
@@ -233,11 +239,34 @@ dotnet ef migrations add AddIdentity --project src/CleanSlices.Infrastructure
 
 Send the access token as `Authorization: Bearer <token>`. The tokens are Identity's own format, not JWTs: only this API can read them. The `.http` file registers a user, logs in and sends the token.
 
-Only bearer tokens are set up; `useCookies=true` on login isn't supported. The default password rules apply: at least six characters, with an upper-case letter, a lower-case letter, a digit and a symbol.
+**Bearer tokens only.** Microsoft's default for browser apps on the same site is Identity's cookies; this option uses tokens instead, because they work for any client (mobile, other services, another domain) and need no CSRF protection. A login with `useCookies=true` or `useSessionCookies=true` gets 400 (`Account.CookiesNotSupported`). The tokens can't be revoked: after a password change the refresh token stops working, but an access token already issued stays valid until it expires (one hour). Shorten that with `BearerTokenOptions.BearerTokenExpiration` if it matters.
+
+**Passwords** need at least eight characters, with an upper-case letter, a lower-case letter, a digit and a symbol. After five failed logins an account is locked for five minutes.
+
+### Registration
+
+Registration is open to anyone (see the top of this page). Two things to know before going live:
+
+- **It tells whether an email has an account.** Registering a taken email gets 400 (`This email is already in use.`), and only existing accounts get locked out (`LockedOut` instead of `Failed`). This is Identity's behavior. The usual fix is to require a confirmed email: registration then always succeeds, and the email says whether an account already existed. That needs an `IEmailSender<AppUser>` (see *Production notes*).
+- **Nothing limits the attempts** beyond the lockout. Add a rate limit to `/account` (`AddRateLimiter`, then `.RequireRateLimiting(...)` on the group in `IdentityAuthentication`).
+
+### Errors
+
+The `/account` endpoints are Identity's, and their errors don't follow [error-handling.md](error-handling.md): `errors` is keyed by Identity's codes (`passwordTooShort`, `duplicateUserName`, `invalidEmail`), not by JSON fields, and the title is `One or more validation errors occurred.`. A failed login is 401 with `detail` `Failed` or `LockedOut`. The responses are still ProblemDetails, with `requestId` and `traceId`.
 
 ### Roles
 
-The `admin` role is seeded (`AppRoles.Admin`, in the model, so it comes with the migration). There are no endpoints that assign roles: give a user a role in your own code, with `UserManager`:
+The `admin` role is seeded (`AppRoles.Admin`, in the model, so it comes with the migration). There are no endpoints that assign roles.
+
+**The first admin** registers like anyone else; then the API's `make-admin` command gives the account the role and exits without starting the API:
+
+```
+dotnet run --project src/CleanSlices.Api -- make-admin you@example.com
+```
+
+It needs the API's database settings. Deployed, run it next to the app (`dotnet CleanSlices.Api.dll make-admin you@example.com`). Locally, the AppHost passes the connection string only to the running API, so add it yourself, copied from the database resource in the Aspire dashboard: `... make-admin you@example.com --ConnectionStrings:Database "<connection string>"`. There is deliberately no setting that promotes an email when it registers: registration is open, so whoever registered that email first would become the admin.
+
+From your own code, give a user a role with `UserManager`:
 
 ```csharp
 var user = await users.FindByEmailAsync(email);
@@ -250,7 +279,7 @@ Roles are written into the token when the user logs in, so a new role shows up a
 
 - **Emails aren't sent.** Identity's email flows (confirmation, password reset) call `IEmailSender<AppUser>`, which does nothing by default. Register your own implementation to send them; until then, accounts don't need a confirmed email.
 - **Share the Data Protection keys.** The tokens are encrypted with ASP.NET Core Data Protection. With several instances, or across restarts in a container, every instance must use the same keys, or tokens from one won't work on another: persist them (`AddDataProtection().PersistKeysTo…`, for example to Redis, a database or Azure Blob Storage).
-- Lockout, 2FA and the password rules are configured with `builder.Services.Configure<IdentityOptions>(…)`.
+- Lockout, 2FA and the password rules are configured in `AddIdentityCore<AppUser>(options => …)`, in `IdentityAuthentication`.
 <!--#endif-->
 
 ## Tests
@@ -269,5 +298,5 @@ The tests run Keycloak in a container (Testcontainers) with the same realm file 
 The tests don't call Entra ID: the test factory signs its own tokens and the API trusts only that key. Everything else is the real validation (issuer, audience, the scope or app role, roles, the object ID as the user ID); only fetching Entra's signing keys isn't tested.
 <!--#endif-->
 <!--#if (identity)-->
-The test users register and log in through `/account/register` and `/account/login`; the admin gets its role through `UserManager`. The test hosts share their Data Protection keys, so a token works on every host a test starts.
+The test users register and log in through `/account/register` and `/account/login`; the admin gets its role through the `make-admin` command's code (`MakeAdminAsync`). The test hosts share their Data Protection keys, so a token works on every host a test starts.
 <!--#endif-->

@@ -41,6 +41,10 @@ Validation failures use the standard `ValidationProblemDetails` shape: `errors` 
 **Unhandled exceptions** go to `Handlers/ExceptionHandler.cs`, which writes responses through `IProblemDetailsService`. A `BadHttpRequestException` returns 400. Anything else is logged and returns a generic 500. Expected failures are logged too, at Information level: one line per 4xx response, written where every ProblemDetails response passes (`Configuration/ProblemDetailsCustomization.cs`). Clients aren't told more than that: the log has the details.
 
 Every ProblemDetails response includes `instance` (`METHOD /path`), `requestId` and `traceId`, and its title is the error code, such as `Product.NotFound`.
+<!--#if (identity)-->
+
+The exception is Identity's `/account` endpoints: their validation errors are keyed by Identity's codes (`passwordTooShort`, `duplicateUserName`), not by JSON fields, and their titles aren't error codes. See [authentication.md](authentication.md#errors).
+<!--#endif-->
 
 ## Trade-off
 

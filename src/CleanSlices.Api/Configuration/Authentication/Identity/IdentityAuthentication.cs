@@ -19,14 +19,18 @@ public static class IdentityAuthentication
 			builder.Services.AddAuthentication(IdentityConstants.BearerScheme)
 				.AddBearerToken(IdentityConstants.BearerScheme);
 
-			builder.Services.AddIdentityCore<AppUser>()
+			builder.Services.AddIdentityCore<AppUser>(options => options.Password.RequiredLength = 8)
 				.AddRoles<IdentityRole>()
 				.AddEntityFrameworkStores<AppDbContext>()
+				.AddErrorDescriber<IdentityErrorMessages>()
 				.AddApiEndpoints();
 
 			builder.Services.AddLoginRequired();
 			builder.Services.Configure<OpenApiOptions>("v1", options =>
-				options.AddDocumentTransformer<IdentityOpenApi>());
+			{
+				options.AddDocumentTransformer<IdentityOpenApi>();
+				options.AddOperationTransformer<IdentityOpenApi>();
+			});
 
 			return builder;
 		}
@@ -34,22 +38,40 @@ public static class IdentityAuthentication
 
 	extension(IEndpointRouteBuilder app)
 	{
-		// register, login, refresh, confirmEmail, forgotPassword, resetPassword and manage/*.
+		// register, login, refresh, confirmEmail, resendConfirmationEmail, forgotPassword, resetPassword and manage/*.
 		public IEndpointConventionBuilder MapIdentityEndpoints()
 		{
 			var account = app.MapGroup(RoutePrefix).WithTags("Account").MapIdentityApi<AppUser>();
 
-			// Identity's endpoints don't opt out of the fallback policy: open all but manage/*, which requires a login.
-			account.Add(endpoint =>
+			// Identity's endpoints don't opt out of the fallback policy: open all but those that require a login (manage/*).
+			// Finally runs after the manage group's RequireAuthorization.
+			account.Finally(endpoint =>
 			{
-				if (endpoint is RouteEndpointBuilder route && route.RoutePattern.RawText?.Contains("manage/") != true)
+				if (!endpoint.Metadata.OfType<IAuthorizeData>().Any())
 				{
 					endpoint.Metadata.Add(new AllowAnonymousAttribute());
 				}
 			});
 
+			// Only bearer tokens are set up: a cookie login would fail with a 500.
+			account.AddEndpointFilter(async (context, next) =>
+			{
+				var query = context.HttpContext.Request.Query;
+				if (IsTrue(query["useCookies"]) || IsTrue(query["useSessionCookies"]))
+				{
+					return TypedResults.Problem(
+						title: "Account.CookiesNotSupported",
+						detail: "Only bearer tokens are supported: log in without useCookies or useSessionCookies.",
+						statusCode: StatusCodes.Status400BadRequest);
+				}
+
+				return await next(context);
+			});
+
 			return account;
 		}
 	}
+
+	private static bool IsTrue(string? value) => bool.TryParse(value, out var result) && result;
 }
 #endif

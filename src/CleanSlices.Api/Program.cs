@@ -72,6 +72,15 @@ builder.Services.AddCqrs();
 
 var app = builder.Build();
 
+#if (identity)
+if (args is [IdentityAdminCommand.Name, var adminEmail, ..])
+{
+    await app.Services.MakeAdminAsync(adminEmail);
+    app.Logger.LogInformation("{Email} has the admin role.", adminEmail);
+    return;
+}
+
+#endif
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 #if (serilog)

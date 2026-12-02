@@ -105,6 +105,56 @@ public class AuthenticationTests(ApiFactory factory) : IAsyncDisposable
 		Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
 		Assert.Equal(account.email, info.GetProperty("email").GetString());
 	}
+
+	[Fact]
+	public async Task Registering_a_taken_email_does_not_repeat_it()
+	{
+		var anonymous = Anonymous(factory.CreateClient());
+		var account = new { email = $"{Guid.NewGuid():N}@example.com", password = "Account-Passw0rd!" };
+		await anonymous.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/register", account, TestContext.Current.CancellationToken);
+
+		var again = await anonymous.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/register", account, TestContext.Current.CancellationToken);
+
+		Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+		Assert.DoesNotContain(account.email, await again.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task Passwords_need_eight_characters()
+	{
+		var anonymous = Anonymous(factory.CreateClient());
+		var account = new { email = $"{Guid.NewGuid():N}@example.com", password = "Pa5s-wd" };
+
+		var register = await anonymous.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/register", account, TestContext.Current.CancellationToken);
+		var errors = (await register.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("errors");
+
+		Assert.Equal(HttpStatusCode.BadRequest, register.StatusCode);
+		Assert.True(errors.TryGetProperty("passwordTooShort", out _));
+	}
+
+	[Fact]
+	public async Task A_cookie_login_gets_400()
+	{
+		var anonymous = Anonymous(factory.CreateClient());
+		var account = new { email = $"{Guid.NewGuid():N}@example.com", password = "Account-Passw0rd!" };
+		await anonymous.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/register", account, TestContext.Current.CancellationToken);
+
+		var login = await anonymous.PostAsJsonAsync($"{IdentityAuthentication.RoutePrefix}/login?useCookies=true", account, TestContext.Current.CancellationToken);
+
+		Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode);
+		Assert.Equal("application/problem+json", login.Content.Headers.ContentType?.MediaType);
+	}
+
+	[Fact]
+	public async Task The_OpenAPI_document_asks_for_a_token_only_where_a_login_is_needed()
+	{
+		var client = Anonymous(factory.CreateClient());
+
+		var paths = (await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json", TestContext.Current.CancellationToken)).GetProperty("paths");
+
+		Assert.False(paths.GetProperty($"{IdentityAuthentication.RoutePrefix}/login").GetProperty("post").TryGetProperty("security", out _));
+		Assert.True(paths.GetProperty($"{IdentityAuthentication.RoutePrefix}/manage/info").GetProperty("get").TryGetProperty("security", out _));
+	}
 #endif
 
 	[Fact]

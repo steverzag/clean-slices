@@ -42,6 +42,10 @@ Validation failures use the standard `ValidationProblemDetails` shape: `errors` 
 ```
 
 Every ProblemDetails response includes `instance` (`METHOD /path`), `requestId` and `traceId`, and its title is the error code, such as `Product.NotFound`.
+<!--#if (identity)-->
+
+The exception is Identity's `/account` endpoints: their validation errors are keyed by Identity's codes (`passwordTooShort`, `duplicateUserName`), not by JSON fields, and their titles aren't error codes. See [authentication.md](authentication.md#errors).
+<!--#endif-->
 
 ## Trade-off
 

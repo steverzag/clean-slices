@@ -430,7 +430,8 @@
           "condition": "(!identity)",
           "exclude": [
             "src/CleanSlices.Api/Configuration/Authentication/Identity/**",
-            "src/CleanSlices.Infrastructure/Identity/**"
+            "src/CleanSlices.Infrastructure/Identity/**",
+            "src/CleanSlices.Infrastructure/Persistence/Configuration/AppRolesTypeConfiguration.cs"
           ]
         },
         {
