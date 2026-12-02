@@ -5,6 +5,9 @@
 <!--#if (identity)-->
 **A login is not authorization.** Anyone can create an account at `/account/register`, so with only the fallback policy a stranger can register and then call every endpoint, deletes included. Before going live, decide what each endpoint needs beyond a login, such as a role (see *Roles*).
 
+<!--#elseif (keycloak)-->
+**A login is not authorization.** The realm's registration is open (Keycloak's login page has a *Register* link), so with only the fallback policy a stranger can register and then call every endpoint, deletes included. Before going live, decide what each endpoint needs beyond a login, such as a role (see *Roles*), or turn registration off in the realm.
+
 <!--#endif-->
 Only the health checks (`/health`, `/alive`, Development only) and the OpenAPI document allow anonymous access. To open an endpoint of your own, add `.AllowAnonymous()` in its `Register`:
 
@@ -141,23 +144,22 @@ With a file vault, the container gets `KC_VAULT=file` and `KC_VAULT_DIR` (a bind
 
 ### Settings
 
-The defaults in code (`KeycloakOptions`) match the AppHost's Keycloak; `appsettings.json` doesn't need them:
+The AppHost passes the authority of its Keycloak to the API (`http://localhost:18080/realms/cleanslices-realm`), so local runs need no settings:
 
 | Setting | Default | |
 |---|---|---|
-| `Authentication:Keycloak:Authority` | `http://localhost:18080/realms/cleanslices-realm` | The realm's URL; tokens must have been issued by it |
+| `Authentication:Keycloak:Authority` | none: required | The realm's URL; tokens must have been issued by it |
 | `Authentication:Keycloak:Audience` | `cleanslices-api` | Tokens must name it in `aud`; the realm's client adds it with an audience mapper |
 
-Outside Development the authority must use HTTPS.
+The API doesn't start without the authority, and outside Development the authority must use HTTPS. `User.Identity.Name` is the token's `preferred_username` (the username, or the email for users who registered).
 
 **With your own Keycloak**, set the authority to your realm, and make sure its access tokens carry the audience: add an *Audience* mapper to the client (or a client scope) that includes `cleanslices-api`. Realm roles come from the token's `realm_access.roles`, which the default `roles` client scope adds. Client roles (`resource_access`) aren't read; map them as realm roles, or read them the same way in `KeycloakAuthentication`.
 
 ### Production notes
 
 - The password grant is enabled on the realm's client only for tests and local requests; turn it off (`directAccessGrantsEnabled`) in a real realm. Browser apps use the authorization code flow with PKCE.
-- `start-dev` uses an in-memory database and HTTP. A real Keycloak runs with `start`, its own database and HTTPS.
-<!--#endif-->
-<!--#if (entra)-->
+- `start-dev` keeps its data in a file database inside the container (`dev-file`), lost when the container is recreated, and serves HTTP. A real Keycloak runs with `start`, its own database and HTTPS.
+<!--#elseif (entra)-->
 ## Microsoft Entra ID
 
 The API validates the access tokens Entra ID issues for your app registration (JWT bearer, `Microsoft.AspNetCore.Authentication.JwtBearer`). Entra ID is an Azure service: you need a tenant (the free tier is enough for development). There is nothing to run locally.
@@ -209,8 +211,7 @@ Paste the token into `@token` at the top of `src/CleanSlices.Api/CleanSlices.Api
 ### Beyond this option
 
 The option only validates tokens, for one tenant. For calling other APIs on the user's behalf (Microsoft Graph, your own services) or for accepting several tenants, use `Microsoft.Identity.Web` (`AddMicrosoftIdentityWebApi`) instead: it adds token acquisition and multi-tenant issuer checks, at the cost of more dependencies.
-<!--#endif-->
-<!--#if (identity)-->
+<!--#elseif (identity)-->
 ## ASP.NET Core Identity
 
 The API keeps its own login accounts with ASP.NET Core Identity, in the same database as your data: `AppDbContext` inherits `IdentityDbContext<AppUser>`, so Identity's tables (`AspNetUsers`, `AspNetRoles`, …) come with your migrations. Create one after adding the option:
@@ -293,10 +294,8 @@ client.DefaultRequestHeaders.Authorization = null;
 
 <!--#if (keycloak)-->
 The tests run Keycloak in a container (Testcontainers) with the same realm file as the AppHost.
-<!--#endif-->
-<!--#if (entra)-->
+<!--#elseif (entra)-->
 The tests don't call Entra ID: the test factory signs its own tokens and the API trusts only that key. Everything else is the real validation (issuer, audience, the scope or app role, roles, the object ID as the user ID); only fetching Entra's signing keys isn't tested.
-<!--#endif-->
-<!--#if (identity)-->
+<!--#elseif (identity)-->
 The test users register and log in through `/account/register` and `/account/login`; the admin gets its role through the `make-admin` command's code (`MakeAdminAsync`). The test hosts share their Data Protection keys, so a token works on every host a test starts.
 <!--#endif-->

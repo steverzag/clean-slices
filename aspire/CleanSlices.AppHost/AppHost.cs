@@ -75,7 +75,8 @@ var keycloak = builder.AddContainer("cleanslices-keycloak", "quay.io/keycloak/ke
 	.WithHttpEndpoint(port: KeycloakPort, targetPort: 8080)
 	.WithHttpEndpoint(targetPort: 9000, name: "management")
 	.WithHttpHealthCheck("/health/ready", endpointName: "management");
-api.WaitFor(keycloak);
+api.WithEnvironment("Authentication__Keycloak__Authority", ReferenceExpression.Create($"{keycloak.GetEndpoint("http")}/realms/cleanslices-realm"))
+	.WaitFor(keycloak);
 #endif
 #if (entra)
 

@@ -13,14 +13,26 @@ public static class KeycloakAuthentication
 		public IHostApplicationBuilder AddKeycloakAuthentication()
 		{
 			var keycloak = builder.Configuration.GetSection(KeycloakOptions.Section).Get<KeycloakOptions>() ?? new();
+			if (!Uri.TryCreate(keycloak.Authority, UriKind.Absolute, out var authority))
+			{
+				throw new InvalidOperationException(
+					$"Set {KeycloakOptions.Section}:Authority to the realm's URL, such as https://keycloak.example.com/realms/<realm> (see docs/authentication.md).");
+			}
+
+			var requireHttps = !builder.Environment.IsDevelopment();
+			if (requireHttps && authority.Scheme != Uri.UriSchemeHttps)
+			{
+				throw new InvalidOperationException($"{KeycloakOptions.Section}:Authority must use HTTPS outside Development.");
+			}
 
 			builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 				.AddJwtBearer(options =>
 				{
 					options.Authority = keycloak.Authority;
 					options.Audience = keycloak.Audience;
-					options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
-					options.Events = new JwtBearerEvents { OnTokenValidated = AddRealmRoles };
+					options.RequireHttpsMetadata = requireHttps;
+					options.TokenValidationParameters.NameClaimType = "preferred_username";
+					options.Events.OnTokenValidated = AddRealmRoles;
 				});
 
 			builder.Services.AddLoginRequired();

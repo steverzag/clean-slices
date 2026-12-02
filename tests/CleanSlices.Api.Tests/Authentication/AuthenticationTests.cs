@@ -13,6 +13,7 @@ using CleanSlices.Api.Configuration.Authentication.Identity;
 #endif
 #if (keycloak)
 using CleanSlices.Api.Configuration.Authentication.Keycloak;
+using System.Security.Claims;
 #endif
 using CleanSlices.Api.Tests.Infrastructure;
 using CleanSlices.Infrastructure.CurrentUser;
@@ -69,7 +70,6 @@ public class AuthenticationTests(ApiFactory factory) : IAsyncDisposable
 		Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
 	}
 	//#endif
-
 #if (identity)
 
 	[Fact]
@@ -198,6 +198,29 @@ public class AuthenticationTests(ApiFactory factory) : IAsyncDisposable
 		Assert.Equal(HttpStatusCode.OK, asAdmin.StatusCode);
 		Assert.Equal(HttpStatusCode.Forbidden, asUser.StatusCode);
 	}
+#if (keycloak)
+
+	[Fact]
+	public async Task The_user_name_is_the_username()
+	{
+		var client = await StartAsync(await factory.LoginAsync(TestUsers.User));
+
+		var name = await client.GetStringAsync("/name", TestContext.Current.CancellationToken);
+
+		Assert.Equal(TestUsers.User, name);
+	}
+
+	[Fact]
+	public async Task Tokens_for_another_client_get_401()
+	{
+		// admin-cli is in every realm; its tokens don't name the API in aud.
+		var client = await StartAsync(await factory.LoginAsync(TestUsers.User, clientId: "admin-cli"));
+
+		var response = await client.GetAsync("/me", TestContext.Current.CancellationToken);
+
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+	}
+#endif
 #if (entra)
 
 	[Fact]
@@ -260,6 +283,9 @@ public class AuthenticationTests(ApiFactory factory) : IAsyncDisposable
 			_app.UseAuthentication();
 			_app.UseAuthorization();
 			_app.MapGet("/me", (ICurrentUser user) => user.UserId);
+#if (keycloak)
+			_app.MapGet("/name", (ClaimsPrincipal user) => user.Identity?.Name);
+#endif
 			_app.MapGet("/admin", () => "ok").RequireAuthorization(policy => policy.RequireRole(TestUsers.AdminRole));
 			await _app.StartAsync(TestContext.Current.CancellationToken);
 		}

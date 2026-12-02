@@ -272,11 +272,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 #endif
 #if (keycloak)
 
+	// The realm in realm.json, the same one the AppHost imports.
 	public string KeycloakAuthority =>
-		_keycloak.GetBaseAddress().TrimEnd('/') + new Uri(new KeycloakOptions().Authority).AbsolutePath;
+		_keycloak.GetBaseAddress().TrimEnd('/') + "/realms/cleanslices-realm";
 
 	// The realm's test users have their name as password; the client allows the password grant for this.
-	public async Task<string> LoginAsync(string username)
+	public async Task<string> LoginAsync(string username, string? clientId = null)
 	{
 		using var http = new HttpClient();
 		using var response = await http.PostAsync(
@@ -284,7 +285,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 			new FormUrlEncodedContent(new Dictionary<string, string>
 			{
 				["grant_type"] = "password",
-				["client_id"] = new KeycloakOptions().Audience,
+				["client_id"] = clientId ?? new KeycloakOptions().Audience,
 				["username"] = username,
 				["password"] = username,
 				["scope"] = "openid",

@@ -7,7 +7,7 @@
 @token = paste-the-token-here
 # #endif
 # #if (identity)
-@token = {{login.response.body.accessToken}}
+@token = {{login.response.body.$.accessToken}}
 
 # Every endpoint requires a login: register once, then log in. The other requests send the token.
 POST {{CleanSlices.Api_HostAddress}}/account/register
@@ -26,7 +26,7 @@ Content-Type: application/json
 ###
 # #endif
 # #if (keycloak)
-@token = {{login.response.body.access_token}}
+@token = {{login.response.body.$.access_token}}
 
 # Every endpoint requires a login: run this request first. It logs in the test user of the AppHost's Keycloak.
 # @name login
