@@ -385,19 +385,22 @@
           "exclude": [
             "src/CleanSlices.Infrastructure/IntegrationEvents/Broker/**",
             "tests/CleanSlices.Api.Tests/IntegrationEvents/BrokerTests.cs",
+            "tests/CleanSlices.Api.Tests/Features/Users/UserBrokerTests.cs",
             "docs/messaging.md"
           ]
         },
         {
           "condition": "(outbox)",
           "exclude": [
-            "src/CleanSlices.Infrastructure/IntegrationEvents/Broker/AfterCommitPublisher.cs"
+            "src/CleanSlices.Infrastructure/IntegrationEvents/Broker/AfterCommitPublisher.cs",
+            "tests/CleanSlices.Api.Tests/Features/Users/UserBrokerTests.cs"
           ]
         },
         {
           "condition": "(!rabbitmq)",
           "exclude": [
-            "src/CleanSlices.Infrastructure/IntegrationEvents/RabbitMq/**"
+            "src/CleanSlices.Infrastructure/IntegrationEvents/RabbitMq/**",
+            "tests/CleanSlices.Api.Tests/IntegrationEvents/RabbitMqTests.cs"
           ]
         },
         {

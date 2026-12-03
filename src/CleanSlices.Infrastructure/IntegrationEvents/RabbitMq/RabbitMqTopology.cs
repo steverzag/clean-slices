@@ -1,5 +1,6 @@
 #if (rabbitmq)
 using CleanSlices.Infrastructure.IntegrationEvents.Broker;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
@@ -7,7 +8,7 @@ namespace CleanSlices.Infrastructure.IntegrationEvents.RabbitMq;
 
 // Declared once, by whichever comes first: publishing or consuming. Without the queue and its bindings,
 // RabbitMQ drops what's published to the exchange.
-internal sealed class RabbitMqTopology(IConnection connection, IntegrationEventTypes types, IOptions<BrokerOptions> options) : IDisposable
+internal sealed class RabbitMqTopology(IntegrationEventTypes types, IServiceProviderIsService services, IOptions<BrokerOptions> options) : IDisposable
 {
 	private readonly SemaphoreSlim _lock = new(1, 1);
 	private bool _declared;
@@ -16,7 +17,7 @@ internal sealed class RabbitMqTopology(IConnection connection, IntegrationEventT
 
 	public string Queue => options.Value.Subscription;
 
-	public async Task EnsureAsync(CancellationToken ct)
+	public async Task EnsureAsync(IConnection connection, CancellationToken ct)
 	{
 		if (_declared)
 		{
@@ -42,6 +43,7 @@ internal sealed class RabbitMqTopology(IConnection connection, IntegrationEventT
 			await channel.QueueBindAsync(deadLetters, deadLetters, routingKey: string.Empty, cancellationToken: ct);
 
 			// A quorum queue counts deliveries itself: past the limit, the message goes to the dead-letter queue.
+			// Arguments are fixed when the queue is created: a queue that exists with others fails with 406.
 			await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false,
 				arguments: new Dictionary<string, object?>
 				{
@@ -51,8 +53,8 @@ internal sealed class RabbitMqTopology(IConnection connection, IntegrationEventT
 				},
 				cancellationToken: ct);
 
-			// One binding per integration event this app knows: the routing key is the event's name.
-			foreach (var name in types.Names)
+			// One binding per integration event this app handles: the routing key is the event's name.
+			foreach (var name in types.Names.Where(IsHandled))
 			{
 				await channel.QueueBindAsync(Queue, Exchange, routingKey: name, cancellationToken: ct);
 			}
@@ -64,6 +66,9 @@ internal sealed class RabbitMqTopology(IConnection connection, IntegrationEventT
 			_lock.Release();
 		}
 	}
+
+	private bool IsHandled(string name) =>
+		types.Find(name) is { } type && services.IsService(typeof(IIntegrationEventHandler<>).MakeGenericType(type));
 
 	public void Dispose() => _lock.Dispose();
 }

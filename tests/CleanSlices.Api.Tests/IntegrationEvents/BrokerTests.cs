@@ -1,5 +1,6 @@
 #if (message_broker)
 using System.Collections.Concurrent;
+using System.Diagnostics;
 #if (rabbitmq)
 using System.Text;
 #endif
@@ -43,6 +44,29 @@ public class BrokerTests(ApiFactory factory)
 		await SendAsync(new TestEvent(testId));
 
 		Assert.Equal(1, await RecordingHandler.WaitForDeliveriesAsync(testId, 1, Ct));
+	}
+
+	[Fact]
+	public async Task The_handlers_run_in_the_trace_that_sent_the_event()
+	{
+		using var source = new ActivitySource(nameof(BrokerTests));
+		using var listener = new ActivityListener
+		{
+			ShouldListenTo = s => s == source,
+			Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+		};
+		ActivitySource.AddActivityListener(listener);
+		var testId = Guid.NewGuid();
+
+		ActivityTraceId sent;
+		using (var activity = source.StartActivity("send")!)
+		{
+			sent = activity.TraceId;
+			await SendAsync(new TestEvent(testId));
+		}
+
+		var handled = await HandledEvents.WaitForAsync(h => h.Event is TestEvent e && e.TestId == testId, Ct);
+		Assert.Equal(sent, handled?.TraceId);
 	}
 #if (!outbox)
 
@@ -137,8 +161,9 @@ public class BrokerTests(ApiFactory factory)
 	// An event name nobody knows, routed like a real event.
 	private async Task SendUnreadableAsync(string messageId)
 	{
-		await factory.Services.GetRequiredService<RabbitMqTopology>().EnsureAsync(Ct);
-		await using var channel = await factory.Services.GetRequiredService<IConnection>().CreateChannelAsync(cancellationToken: Ct);
+		var connection = factory.Services.GetRequiredService<IConnection>();
+		await factory.Services.GetRequiredService<RabbitMqTopology>().EnsureAsync(connection, Ct);
+		await using var channel = await connection.CreateChannelAsync(cancellationToken: Ct);
 		var properties = new BasicProperties { MessageId = messageId, Type = "NoSuchEvent", Persistent = true };
 		await channel.BasicPublishAsync(Options.Topic, routingKey: nameof(TestEvent), mandatory: false, properties, Encoding.UTF8.GetBytes("{}"), Ct);
 	}

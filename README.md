@@ -236,7 +236,11 @@ In Development the OpenAPI document is served at `/openapi/v1.json`, and `src/Cl
 ### Prerequisites
 
 - .NET 10 SDK
+<!--#if (rabbitmq)-->
+- Docker (Docker Desktop or Podman): for the database and RabbitMQ when you run the AppHost, and for the integration tests. The database can be an existing server instead (see [docs/database.md](docs/database.md)).
+<!--#else-->
 - Docker (Docker Desktop or Podman): for the database when you run the AppHost, and for the integration tests. Not needed for the AppHost if you use an existing server (see [docs/database.md](docs/database.md)).
+<!--#endif-->
 - The EF Core CLI: `dotnet tool install -g dotnet-ef`, or `dotnet tool update -g dotnet-ef` to upgrade it
 
 ### Database
@@ -245,7 +249,11 @@ The connection string is called `Database`. With the AppHost, the database runs 
 
 ### Run
 
+<!--#if (rabbitmq)-->
+With Aspire (the database and RabbitMQ in containers, dashboard, traces, metrics, logs):
+<!--#else-->
 With Aspire (the database in a container, dashboard, traces, metrics, logs):
+<!--#endif-->
 
 ```
 dotnet run --project aspire/CleanSlices.AppHost
@@ -257,6 +265,15 @@ Or run the API on its own:
 dotnet run --project src/CleanSlices.Api
 ```
 
+<!--#if (rabbitmq)-->
+On its own, the API looks for RabbitMQ at `localhost:5672` (user `guest`), or at the connection string `ConnectionStrings:messaging`. Without RabbitMQ the API still runs, but events sent to it are lost (the failures are logged) and none are received. To start RabbitMQ:
+
+```
+docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
+```
+
+<!--#endif-->
+
 The API listens on `http://localhost:5221` and `https://localhost:7155`.
 
 ### Test
@@ -266,7 +283,11 @@ dotnet test
 ```
 
 - **`CleanSlices.Core.Tests`** are unit tests for the entities and validators. They need nothing else.
+<!--#if (rabbitmq)-->
+- **`CleanSlices.Api.Tests`** call the API over HTTP. The API runs in memory (`WebApplicationFactory`) against a real database and a real RabbitMQ, which Testcontainers starts in Docker, once for the whole run. The schema is created from the model with `EnsureCreated()`, so the tests don't depend on migrations. Each test creates its own data, so the database is never reset.
+<!--#else-->
 - **`CleanSlices.Api.Tests`** call the API over HTTP. The API runs in memory (`WebApplicationFactory`) against a real database that Testcontainers starts in Docker, once for the whole run. The schema is created from the model with `EnsureCreated()`, so the tests don't depend on migrations. Each test creates its own data, so the database is never reset.
+<!--#endif-->
 
 The tests use xUnit v3 on Microsoft.Testing.Platform, which `global.json` turns on for `dotnet test`. Adding a feature with the CLI also generates tests for the new slice in both projects.
 

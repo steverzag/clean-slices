@@ -32,7 +32,7 @@ Use them as a reference for your own features, then delete them when you no long
 
 ## Integration events
 
-Three domain events are turned into integration events (see [integration-events.md](integration-events.md)), each by a `Publish…Handler` in `EventHandlers/`. Their handlers log what a real email or notification provider would do.
+Three domain events are turned into integration events (see [integration-events.md](integration-events.md)), each by a `Publish...Handler` in `EventHandlers/`. Their handlers log what a real email or notification provider would do.
 
 | Domain event | Integration event | Handler | Shows |
 |---|---|---|---|

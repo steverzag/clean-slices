@@ -372,11 +372,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 	// Extra hosts don't consume: a message they took could be lost to the tests watching the main host,
 	// or delivered again when they stop.
 #if (rabbitmq)
-	private static void WithoutConsumer(IWebHostBuilder builder) =>
+	public static void WithoutConsumer(IWebHostBuilder builder) =>
 		builder.ConfigureTestServices(services =>
 			services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(RabbitMqConsumer))));
 #else
-	private static void WithoutConsumer(IWebHostBuilder builder) =>
+	public static void WithoutConsumer(IWebHostBuilder builder) =>
 		builder.ConfigureTestServices(services =>
 			services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ServiceBusConsumer))));
 #endif

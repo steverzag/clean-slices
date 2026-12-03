@@ -16,5 +16,10 @@ internal sealed class BrokerOptions
 	public int MaxDeliveries { get; set; } = 5;
 
 	public ushort Prefetch { get; set; } = 10;
+#if (!outbox)
+
+	// How long an event sent after a commit may wait for the broker: the request waits for it.
+	public TimeSpan PublishTimeout { get; set; } = TimeSpan.FromSeconds(5);
+#endif
 }
 #endif

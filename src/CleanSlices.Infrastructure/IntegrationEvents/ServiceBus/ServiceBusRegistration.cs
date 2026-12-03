@@ -17,7 +17,11 @@ internal static class ServiceBusRegistration
 			builder.AddAzureServiceBusClient(connectionName);
 
 			var services = builder.Services;
-			services.AddOptions<BrokerOptions>().BindConfiguration(BrokerOptions.Section);
+			services.AddOptions<BrokerOptions>().BindConfiguration(BrokerOptions.Section)
+#if (!outbox)
+				.Validate(o => o.PublishTimeout > TimeSpan.Zero, "Messaging:PublishTimeout must be more than zero.")
+#endif
+				.ValidateOnStart();
 			services.Replace(ServiceDescriptor.Singleton<IMessageDispatcher, ServiceBusDispatcher>());
 			services.AddHostedService<ServiceBusConsumer>();
 

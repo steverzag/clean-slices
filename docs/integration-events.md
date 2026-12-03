@@ -40,7 +40,11 @@ internal sealed class PublishOrderPlacedHandler(AppDbContext context, IIntegrati
 ```
 
 - **Put in the event what its handlers need.** They run later, when the entity may have changed or been deleted.
+<!--#if (outbox)-->
 - **Events are public contracts.** Add properties; never rename or remove them. Rows already stored, and other services, still use the old shape. A property an old event lacks gets its default value.
+<!--#else-->
+- **Events are public contracts.** Add properties; never rename or remove them. Messages still in the queue, and other services, still use the old shape. A property an old event lacks gets its default value.
+<!--#endif-->
 
 ## Handling an event
 
@@ -61,11 +65,19 @@ Delivery is **at least once**: a handler can run again for an event it already h
 
 ## Names
 
+<!--#if (outbox)-->
 An event is stored under its class name. To rename the class without breaking events already stored, or to give other services a deliberate name, set it:
+<!--#else-->
+An event is sent under its class name. To rename the class without breaking messages still in the queue, or to give other services a deliberate name, set it:
+<!--#endif-->
 
 ```csharp
 [IntegrationEventName("orders.placed.v1")]
 public sealed record OrderPlacedIntegrationEvent(...) : IIntegrationEvent;
 ```
 
+<!--#if (outbox)-->
 Two events with the same name stop the app at startup. A stored event whose name no class has any more (it was deleted or renamed without the attribute) is marked failed instead of retried.
+<!--#else-->
+Two events with the same name stop the app at startup. A message whose name no class has any more (it was deleted or renamed without the attribute) goes to the dead-letter queue instead of being retried.
+<!--#endif-->

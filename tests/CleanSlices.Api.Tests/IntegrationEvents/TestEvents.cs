@@ -1,7 +1,12 @@
 #if (integration_events)
 using System.Collections.Concurrent;
+#if (message_broker)
+using System.Diagnostics;
+#endif
 using CleanSlices.Infrastructure.IntegrationEvents;
+#if (inbox)
 using CleanSlices.Infrastructure.Persistence;
+#endif
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CleanSlices.Api.Tests.IntegrationEvents;
@@ -41,6 +46,7 @@ public sealed class FailingHandler : IIntegrationEventHandler<TestEvent>
 			? throw new InvalidOperationException($"Failing on purpose for {integrationEvent.TestId}.")
 			: Task.CompletedTask;
 }
+#if (inbox)
 
 public sealed record SavingEvent(Guid TestId, bool FailAfterSaving = false) : IIntegrationEvent;
 
@@ -79,6 +85,8 @@ public sealed class SavingHandler(AppDbContext context) : IIntegrationEventHandl
 		}
 	}
 }
+#endif
+#if (outbox)
 
 // System.Text.Json can't create it: no constructor it may use.
 public sealed class UnreadableEvent : IIntegrationEvent
@@ -92,6 +100,39 @@ public sealed class UnreadableHandler : IIntegrationEventHandler<UnreadableEvent
 {
 	public Task Handle(UnreadableEvent integrationEvent, CancellationToken ct) => Task.CompletedTask;
 }
+#endif
+#if (message_broker)
+
+// Records every handler that ran, and the trace it ran in, whatever the event: a broker runs them in the background.
+internal sealed class HandledEvents : IIntegrationEventHandlerFilter
+{
+	private static readonly ConcurrentQueue<Handled> All = new();
+
+	public static async Task<Handled?> WaitForAsync(Func<Handled, bool> match, CancellationToken ct)
+	{
+		var deadline = DateTime.UtcNow.AddSeconds(30);
+		while (DateTime.UtcNow < deadline)
+		{
+			if (All.FirstOrDefault(match) is { } handled)
+			{
+				return handled;
+			}
+
+			await Task.Delay(50, ct);
+		}
+
+		return null;
+	}
+
+	public async Task Invoke(HandlerInvocation invocation, Func<Task> next, CancellationToken ct)
+	{
+		await next();
+		All.Enqueue(new Handled(invocation.Message.Event, invocation.Handler, Activity.Current?.TraceId));
+	}
+}
+
+internal sealed record Handled(IIntegrationEvent Event, string Handler, ActivityTraceId? TraceId);
+#endif
 
 public static class TestEventHandlers
 {
@@ -99,8 +140,15 @@ public static class TestEventHandlers
 	{
 		services.AddScoped<IIntegrationEventHandler<TestEvent>, RecordingHandler>();
 		services.AddScoped<IIntegrationEventHandler<TestEvent>, FailingHandler>();
+#if (inbox)
 		services.AddScoped<IIntegrationEventHandler<SavingEvent>, SavingHandler>();
+#endif
+#if (outbox)
 		services.AddScoped<IIntegrationEventHandler<UnreadableEvent>, UnreadableHandler>();
+#endif
+#if (message_broker)
+		services.AddScoped<IIntegrationEventHandlerFilter, HandledEvents>();
+#endif
 	}
 }
 #endif
