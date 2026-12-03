@@ -3,6 +3,9 @@ using Microsoft.Extensions.Configuration;
 var builder = DistributedApplication.CreateBuilder(args);
 
 const string DatabaseConnectionName = "Database";
+#if (servicebus)
+const string MessagingConnectionName = "messaging";
+#endif
 #if (postgresql)
 const int PostgresPort = 15432;
 #else
@@ -47,13 +50,26 @@ api.WithReference(messaging).WaitFor(messaging);
 #endif
 #if (servicebus)
 
-// The emulator can't create entities at run time, so the topic and subscription are declared here.
-// Their names and MaxDeliveryCount match the API's Messaging settings (Topic, Subscription, MaxDeliveries).
-var messaging = builder.AddAzureServiceBus("messaging").RunAsEmulator();
-messaging.AddServiceBusTopic("cleanslices-events")
-	.AddServiceBusSubscription("cleanslices-api-subscription", subscriptionName: "cleanslices-api")
-	.WithProperties(subscription => subscription.MaxDeliveryCount = 5);
-api.WithReference(messaging).WaitFor(messaging);
+// The API gets the topic and subscription names from here.
+const string MessagingTopic = "cleanslices-events";
+const string MessagingSubscription = "cleanslices-api";
+api.WithEnvironment("Messaging__Topic", MessagingTopic)
+	.WithEnvironment("Messaging__Subscription", MessagingSubscription);
+
+if (builder.Configuration.GetConnectionString(MessagingConnectionName) is not null)
+{
+	api.WithReference(builder.AddConnectionString(MessagingConnectionName));
+}
+else
+{
+	// The emulator can't create entities at run time, so the topic and subscription are declared here.
+	var messaging = builder.AddAzureServiceBus(MessagingConnectionName).RunAsEmulator();
+	messaging.AddServiceBusTopic(MessagingTopic)
+		.WithProperties(topic => topic.RequiresDuplicateDetection = true)
+		.AddServiceBusSubscription($"{MessagingSubscription}-subscription", subscriptionName: MessagingSubscription)
+		.WithProperties(subscription => subscription.MaxDeliveryCount = 5);
+	api.WithReference(messaging).WaitFor(messaging);
+}
 #endif
 #if (serilog && seq)
 

@@ -24,6 +24,7 @@ internal static class ServiceBusRegistration
 				.ValidateOnStart();
 			services.Replace(ServiceDescriptor.Singleton<IMessageDispatcher, ServiceBusDispatcher>());
 			services.AddHostedService<ServiceBusConsumer>();
+			services.AddHealthChecks().AddCheck<ServiceBusHealthCheck>("servicebus", timeout: TimeSpan.FromSeconds(10));
 
 			return builder;
 		}

@@ -406,7 +406,8 @@
         {
           "condition": "(!servicebus)",
           "exclude": [
-            "src/CleanSlices.Infrastructure/IntegrationEvents/ServiceBus/**"
+            "src/CleanSlices.Infrastructure/IntegrationEvents/ServiceBus/**",
+            "tests/CleanSlices.Api.Tests/IntegrationEvents/ServiceBusTests.cs"
           ]
         },
         {

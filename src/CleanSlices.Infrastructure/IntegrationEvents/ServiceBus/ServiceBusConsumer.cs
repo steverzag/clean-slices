@@ -76,14 +76,24 @@ internal sealed class ServiceBusConsumer(
 		try
 		{
 			await handlers.RunAsync(message, args.CancellationToken);
-			await args.CompleteMessageAsync(received, args.CancellationToken);
 		}
 		catch (Exception ex) when (!args.CancellationToken.IsCancellationRequested)
 		{
 			activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
 			logger.LogWarning(ex, "Integration event {Name} {Id} failed; Service Bus delivers it again until MaxDeliveryCount", name, message.Id);
 			await args.AbandonMessageAsync(received, cancellationToken: args.CancellationToken);
+			return;
 		}
+		catch (Exception)
+		{
+			// The app is stopping: released now, so it doesn't wait for its lock to expire before it's delivered again.
+			logger.LogInformation("Integration event {Name} {Id} was interrupted as the app stops; Service Bus delivers it again", name, message.Id);
+			await args.AbandonMessageAsync(received, cancellationToken: CancellationToken.None);
+			return;
+		}
+
+		// Not with the stopping token: handlers that finished while the app stops are still completed.
+		await args.CompleteMessageAsync(received, CancellationToken.None);
 	}
 
 	public override void Dispose()

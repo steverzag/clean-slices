@@ -405,7 +405,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 		var topic = new
 		{
 			Name = settings.Topic,
-			Properties = new { DefaultMessageTimeToLive = "PT1H", DuplicateDetectionHistoryTimeWindow = "PT20S", RequiresDuplicateDetection = false },
+			Properties = new { DefaultMessageTimeToLive = "PT1H", DuplicateDetectionHistoryTimeWindow = "PT20S", RequiresDuplicateDetection = true },
 			Subscriptions = new[] { subscription },
 		};
 		var config = new

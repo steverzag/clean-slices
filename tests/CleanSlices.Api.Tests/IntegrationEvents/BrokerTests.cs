@@ -120,7 +120,18 @@ public class BrokerTests(ApiFactory factory)
 	{
 		var messageId = Guid.NewGuid().ToString();
 
-		await SendUnreadableAsync(messageId);
+		await SendRawAsync(messageId, "NoSuchEvent", "{}");
+
+		Assert.True(await IsDeadLetteredAsync(messageId), "The message never reached the dead-letter queue.");
+	}
+
+	[Fact]
+	public async Task A_message_whose_id_isnt_a_guid_goes_to_the_dead_letter_queue_at_once()
+	{
+		var messageId = $"not-a-guid-{Guid.NewGuid():N}";
+		var (name, payload) = factory.Services.GetRequiredService<IntegrationEventSerializer>().Serialize(new TestEvent(Guid.NewGuid()));
+
+		await SendRawAsync(messageId, name, payload);
 
 		Assert.True(await IsDeadLetteredAsync(messageId), "The message never reached the dead-letter queue.");
 	}
@@ -158,14 +169,14 @@ public class BrokerTests(ApiFactory factory)
 	}
 #if (rabbitmq)
 
-	// An event name nobody knows, routed like a real event.
-	private async Task SendUnreadableAsync(string messageId)
+	// Routed like a real event, whatever its name.
+	private async Task SendRawAsync(string messageId, string name, string body)
 	{
 		var connection = factory.Services.GetRequiredService<IConnection>();
 		await factory.Services.GetRequiredService<RabbitMqTopology>().EnsureAsync(connection, Ct);
 		await using var channel = await connection.CreateChannelAsync(cancellationToken: Ct);
-		var properties = new BasicProperties { MessageId = messageId, Type = "NoSuchEvent", Persistent = true };
-		await channel.BasicPublishAsync(Options.Topic, routingKey: nameof(TestEvent), mandatory: false, properties, Encoding.UTF8.GetBytes("{}"), Ct);
+		var properties = new BasicProperties { MessageId = messageId, Type = name, Persistent = true };
+		await channel.BasicPublishAsync(Options.Topic, routingKey: nameof(TestEvent), mandatory: false, properties, Encoding.UTF8.GetBytes(body), Ct);
 	}
 
 	private async Task<List<string>> ReadDeadLettersAsync()
@@ -181,10 +192,10 @@ public class BrokerTests(ApiFactory factory)
 	}
 #elif (servicebus)
 
-	private async Task SendUnreadableAsync(string messageId)
+	private async Task SendRawAsync(string messageId, string name, string body)
 	{
 		await using var sender = factory.Services.GetRequiredService<ServiceBusClient>().CreateSender(Options.Topic);
-		await sender.SendMessageAsync(new ServiceBusMessage("{}") { MessageId = messageId, Subject = "NoSuchEvent" }, Ct);
+		await sender.SendMessageAsync(new ServiceBusMessage(body) { MessageId = messageId, Subject = name }, Ct);
 	}
 
 	private async Task<List<string>> ReadDeadLettersAsync()

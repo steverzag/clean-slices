@@ -15,7 +15,12 @@ internal sealed class BrokerOptions
 	// it's the subscription's MaxDeliveryCount, set in the AppHost.
 	public int MaxDeliveries { get; set; } = 5;
 
+#if (servicebus)
+	// Service Bus locks a message when it's fetched: messages fetched ahead use up their lock while they wait.
+	public ushort Prefetch { get; set; }
+#else
 	public ushort Prefetch { get; set; } = 10;
+#endif
 #if (!outbox)
 
 	// How long an event sent after a commit may wait for the broker: the request waits for it.

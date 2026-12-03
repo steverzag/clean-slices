@@ -37,7 +37,9 @@ The app declares it the first time it publishes or receives:
 <!--#if (servicebus)-->
 ## Azure Service Bus
 
-The AppHost runs the Service Bus **emulator** (`AddAzureServiceBus("messaging").RunAsEmulator()`) and declares the topic and the subscription there: the emulator can't create them at run time. The API gets its connection string as `ConnectionStrings:messaging`. The code is in `Infrastructure/IntegrationEvents/ServiceBus/`, with the official client (`Azure.Messaging.ServiceBus`, MIT) through its Aspire integration.
+The AppHost runs the Service Bus **emulator** (`AddAzureServiceBus("messaging").RunAsEmulator()`) and declares the topic and the subscription there: the emulator can't create them at run time. The emulator keeps its state in a SQL Server container of its own, which Aspire starts with it, so the first start takes a while. The API gets its connection string as `ConnectionStrings:messaging`. The code is in `Infrastructure/IntegrationEvents/ServiceBus/`, with the official client (`Azure.Messaging.ServiceBus`, MIT) through its Aspire integration.
+
+To run against a real namespace instead of the emulator, set `ConnectionStrings:messaging` in the AppHost's user secrets, as for the database. The topic and the subscription must already exist there.
 
 ### Topology
 
@@ -47,16 +49,25 @@ The AppHost runs the Service Bus **emulator** (`AddAzureServiceBus("messaging").
 | Where the app receives | `cleanslices-api` (`Messaging:Subscription`) | subscription of the topic, receiving every message |
 | Where failed messages end up | the subscription's dead-letter queue | built into Service Bus |
 
-The app doesn't create them: in the AppHost for the emulator, and in Azure with the namespace (Aspire's provisioning, or your own infrastructure). **Keep the names and `MaxDeliveryCount` in the AppHost in step with the `Messaging` settings.**
+The app doesn't create them: the AppHost declares them, with the topic's duplicate detection and the subscription's `MaxDeliveryCount`. The AppHost also passes their names to the API (`Messaging__Topic`, `Messaging__Subscription`), so the two can't drift apart.
 
 ### Sending and receiving
 
-- **Sending**: when `SendMessageAsync` returns, Service Bus has the message.
-- **Receiving**: a background service (`ServiceBusConsumer`, a `ServiceBusProcessor`) runs the event's handlers and completes the message once they all succeed.
+- **Sending**: when `SendMessageAsync` returns, Service Bus has the message. The topic has **duplicate detection** on: a message sent again with the same ID within the detection window (10 minutes by default in Azure) is dropped.
+- **Receiving**: a background service (`ServiceBusConsumer`, a `ServiceBusProcessor`) runs the event's handlers and completes the message once they all succeed. Messages are not fetched ahead (`Messaging:Prefetch` is 0): Service Bus locks a message when it's fetched, and messages waiting in the app would use up their lock.
 - **When a handler fails**, the message is abandoned and delivered again. After the subscription's `MaxDeliveryCount` (5, set in the AppHost) Service Bus moves it to the dead-letter queue.
-- **A message that can't be read** (an event name the app doesn't know, a payload that isn't valid JSON) goes to the dead-letter queue at once.
+- **A message that can't be read** (an event name the app doesn't know, a payload that isn't valid JSON, a message ID that isn't a GUID) goes to the dead-letter queue at once.
+- **When the app stops**, a handler that's still running is cancelled, and its message is released so it can be delivered again right away, without waiting for its lock to expire.
+- **The health check** (`/health`) reads the subscription. It reports Service Bus as unhealthy when it can't be reached, or when the topic or the subscription doesn't exist.
 - In Azure, look at the dead-letter queue with the portal's Service Bus Explorer. The emulator has no UI: read it with the SDK (`ServiceBusReceiverOptions.SubQueue = SubQueue.DeadLetter`), as the tests do.
-- **License**: Service Bus is a paid Azure service. The emulator runs under Microsoft's emulator license, which the AppHost and the tests accept for you; it's for development only.
+- **License**: Service Bus is a paid Azure service. The emulator and its SQL Server container run under Microsoft's licenses (`ACCEPT_EULA`), which the AppHost and the tests accept for you; they're for development only.
+
+### Moving to Azure
+
+- **Tier**: topics need the Standard tier or higher. Aspire provisions a Standard namespace by default.
+- **With Aspire's provisioning** (`azd up`, `aspire deploy`): the namespace, the topic and the subscription declared in the AppHost are created with their properties. The API connects with its managed identity, which gets the **Azure Service Bus Data Owner** role on the namespace. The app only sends and receives, so you can narrow that to Data Sender and Data Receiver with `api.WithRoleAssignments(messaging, ServiceBusBuiltInRole.AzureServiceBusDataSender, ServiceBusBuiltInRole.AzureServiceBusDataReceiver)`.
+- **With a namespace you already have**: `messaging.PublishAsExisting(name, resourceGroup)` in the AppHost. Without Aspire, set `ConnectionStrings:messaging` on the API: either a connection string with a key, or just the namespace (`your-namespace.servicebus.windows.net`), which connects through `DefaultAzureCredential`. Then give that identity the Data Sender and Data Receiver roles yourself, and create the topic (with duplicate detection) and the subscription (`MaxDeliveryCount` 5) under the names in the `Messaging` settings.
+- See [Aspire's Service Bus integration](https://aspire.dev/integrations/cloud/azure/azure-service-bus) for the details.
 
 <!--#endif-->
 ## The message
@@ -99,7 +110,7 @@ The outbox sends each stored event to the broker and marks it processed once the
 
 An event published during a save (from a domain event handler) is sent once that save commits (`AfterCommitPublisher`, through `IAfterCommit`), and never for a save that failed. An event published outside a save (in an endpoint or a background job, with no data to wait for) is sent at once, and a failure reaches the caller. **If the broker can't be reached when a committed save's event is sent, or the app stops right after the commit, the event is lost** (the failure is logged). Add the outbox when every event must arrive.
 
-The request waits while a committed save's events are sent, so the broker's response time adds to it. The wait is at most `Messaging:PublishTimeout` (5 s) per event, so a broker that blocks publishers (low memory or disk) can't hold a request: past that time, the event is lost and the failure is logged.
+The request waits while a committed save's events are sent, so the broker's response time adds to it. The wait is at most `Messaging:PublishTimeout` (5 s) per event, so a broker that blocks publishers (low memory or disk) or can't be reached can't hold a request: past that time the request stops waiting, the failure is logged, and the event counts as lost (a send that's still under way can arrive later).
 <!--#endif-->
 
 ## Settings
@@ -112,7 +123,7 @@ All optional, in the `Messaging` section of `appsettings.json`; the defaults are
 | `Subscription` | `cleanslices-api` |
 <!--#if (servicebus)-->
 | `MaxDeliveries` | 5; not used by Service Bus, where it's the subscription's `MaxDeliveryCount`, set in the AppHost |
-| `Prefetch` | 10 messages fetched ahead; they're handled one at a time |
+| `Prefetch` | 0: none fetched ahead. If you raise it, the subscription's lock duration (1 minute) must cover handling every message fetched ahead. |
 <!--#else-->
 | `MaxDeliveries` | 5, at least 1; only applies when the queue is created (see [Topology](#topology)) |
 | `Prefetch` | 10 messages fetched ahead, at least 1; they're handled one at a time |
@@ -130,3 +141,4 @@ All optional, in the `Messaging` section of `appsettings.json`; the defaults are
 <!--#endif-->
 - Integration events are public contracts once other services receive them: add fields, never rename or remove them.
 - Redeliveries are immediate; a handler that fails because something is briefly down uses up its deliveries quickly. Retry inside the handler for that, or let the dead-letter queue collect them.
+- **Rolling deploys**: old and new instances receive from the same queue (or subscription). A new event that only the new version knows can reach an old instance, which sends it to the dead-letter queue. Release the event class and its handler first, and start publishing the event in a later release.
