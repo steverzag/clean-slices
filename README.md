@@ -55,7 +55,7 @@ The options the solution was created with, each with its own documentation:
 - **Redis** behind the cache, shared by every instance. See [docs/caching.md](docs/caching.md).
 <!--#endif-->
 <!--#if (fusioncache)-->
-- **FusionCache** runs `HybridCache`: fail-safe and timeouts, and with Redis a backplane. See [docs/caching.md](docs/caching.md).
+- **FusionCache** runs `HybridCache`, with fail-safe and a soft timeout on (a failing or slow refresh serves the last good value), and with Redis a backplane and a circuit breaker. See [docs/caching.md](docs/caching.md).
 <!--#endif-->
 <!--#if (rabbitmq)-->
 - **RabbitMQ**: integration events go through a broker, retried and dead-lettered. See [docs/messaging.md](docs/messaging.md).

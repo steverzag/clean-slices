@@ -31,6 +31,7 @@
     <!--#endif-->
     <!--#if (fusioncache)-->
     <PackageReference Include="ZiggyCreatures.FusionCache" />
+    <PackageReference Include="ZiggyCreatures.FusionCache.OpenTelemetry" />
     <!--#endif-->
     <!--#if (fusioncache_redis)-->
     <PackageReference Include="ZiggyCreatures.FusionCache.Serialization.SystemTextJson" />

@@ -105,7 +105,7 @@ Plus the **`fusioncache-redis` glue unit**, added when both are selected: Redis 
 
 **Design.**
 
-- **The seam is `HybridCache`**, from the [`hybrid-cache`](hidden-units.md#hybridcache) hidden unit, which both options require. FusionCache is registered as `HybridCache` (`AsHybridCache()`), so features and samples are the same code with either library. FusionCache was added in phase 7 at the user's request; its extras (fail-safe, timeouts, eager refresh) are reached through `IFusionCache` when wanted.
+- **The seam is `HybridCache`**, from the [`hybrid-cache`](hidden-units.md#hybridcache) hidden unit, which both options require. FusionCache is registered as `HybridCache` (`AsHybridCache()`), so features and samples are the same code with either library. FusionCache was added in phase 7 at the user's request; fail-safe and a soft timeout are on by default (`Caching/CachingRegistration.cs`), and its other extras (eager refresh, hard timeouts, per-call settings) are a line in its defaults or go through `IFusionCache`.
 - The Redis option replaces the in-memory `IDistributedCache` of the [`cache`](hidden-units.md#cache) unit, so idempotency keys and Microsoft's `HybridCache` pick it up with no glue. FusionCache needs glue: it only uses a second level and a backplane when told to.
 - Removing cached copies goes through the [`after-commit`](hidden-units.md#after-commit) unit, required by `hybrid-cache`.
 - Aspire: `AddRedis("cache")` in the AppHost; the client is the Aspire StackExchange.Redis distributed-cache integration (`AddRedisDistributedCache("cache")`). The FusionCache backplane uses the same connection string.

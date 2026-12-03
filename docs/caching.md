@@ -14,12 +14,21 @@ Nothing is cached by default. Caching is a decision per endpoint: add it where r
 
 ## Caching a read
 
+The key is built in one place, next to `UserCache` in `Infrastructure/Caching/`, so the read and the removal can't drift apart:
+
+```csharp
+public static class ProductCache
+{
+	public static string Key(Guid id) => $"product:{id}";
+}
+```
+
 ```csharp
 public async Task<IResult> Handler(AppDbContext context, HybridCache cache, Guid id, CancellationToken cancellationToken)
 {
 	var product = await cache.GetOrCreateAsync<GetProductByIdResponse?>(
-		$"product:{id}",
-		async token => await context.Products
+		ProductCache.Key(id),
+		async token => await context.Set<Product>()
 			.AsNoTracking()
 			.Where(p => p.Id == id)
 			.Select(p => new GetProductByIdResponse(p.Id, p.Name, p.CreatedAt))
@@ -30,26 +39,32 @@ public async Task<IResult> Handler(AppDbContext context, HybridCache cache, Guid
 }
 ```
 
-- **Cache responses, not entities**: the cached value is serialized, and an entity carries change tracking and navigation properties.
-- **Keys name what they hold**: `product:{id}`. Keys for data that depends on the user must contain the user ID.
-- Entries expire after the default expiration unless you pass `HybridCacheEntryOptions` with another one.
+- **Cache responses, not entities**: an entity carries change tracking and navigation properties. Make the response an immutable `record`: depending on the implementation, every caller can get the **same instance** from memory, so a caller that changed it would change it for everyone.
+- **Keys name what they hold**: `product:{id}`. Keys for data that depends on the user must contain the user ID. Keep one type per key prefix: reading a key as another type than it was stored with throws.
+- Entries expire after **5 minutes** unless you pass `HybridCacheEntryOptions` with another expiration.
 - **Tags** remove groups of entries at once: cache a list with `tags: ["products"]`, then `RemoveByTagAsync("products")` when any product changes.
 
 ## Removing a value when the data changes
 
-Remove cached copies from a **domain event handler**, and do it **after the commit** with `IAfterCommit`:
+1. The entity raises an event in each method that changes it. `cleanslices add feature` generates the created and deleted events only: add `public sealed record ProductUpdatedDomainEvent(Guid Id) : IDomainEvent;` to `ProductDomainEvents.cs`, and call `Raise(new ProductUpdatedDomainEvent(Id));` in `Product.UpdateName`, once the name has changed.
 
-```csharp
-internal sealed class ForgetCachedProductHandler(HybridCache cache, IAfterCommit afterCommit)
-	: INotificationHandler<ProductUpdatedDomainEvent>
-{
-	public Task Handle(ProductUpdatedDomainEvent notification, CancellationToken cancellationToken)
-	{
-		afterCommit.Enqueue(ct => cache.RemoveAsync($"product:{notification.Id}", ct).AsTask());
-		return Task.CompletedTask;
-	}
-}
-```
+2. A **domain event handler** removes the cached copy, **after the commit** with `IAfterCommit`:
+
+   ```csharp
+   internal sealed class ForgetCachedProductHandler(HybridCache cache, IAfterCommit afterCommit)
+   	: INotificationHandler<ProductUpdatedDomainEvent>, INotificationHandler<ProductDeletedDomainEvent>
+   {
+   	public Task Handle(ProductUpdatedDomainEvent notification, CancellationToken cancellationToken) => Forget(notification.Id);
+
+   	public Task Handle(ProductDeletedDomainEvent notification, CancellationToken cancellationToken) => Forget(notification.Id);
+
+   	private Task Forget(Guid id)
+   	{
+   		afterCommit.Enqueue(ct => cache.RemoveAsync(ProductCache.Key(id), ct).AsTask());
+   		return Task.CompletedTask;
+   	}
+   }
+   ```
 
 Domain event handlers run before the commit. Removing the value there would leave a gap: a request reading before the commit could cache the old values again. `IAfterCommit` (`Infrastructure/Persistence/AfterCommit/`) queues the work during the save, runs it once the data is committed, and drops it if the save fails. A failing action is logged; the data is already saved. Inside a transaction you open yourself, the actions wait for your `CommitAsync`, and are dropped if the transaction rolls back or ends without a commit.
 
@@ -63,6 +78,17 @@ The entity raises the event in each method that changes it. In the sample featur
 - `IDistributedCache` is Redis, so everything that uses it shares it across instances: idempotency keys too, and `HybridCache`'s second level.
 <!--#else-->
 - `IDistributedCache` is Redis, so everything that uses it shares it across instances, `HybridCache`'s second level included.
+<!--#endif-->
+- Keys are prefixed with the application name (`InstanceName` in `Infrastructure/Caching/CachingRegistration.cs`), so other applications on the same server don't read or overwrite them.
+<!--#if (fusioncache_redis)-->
+- **When Redis is down**, the cache keeps working from memory and the database: after the first error, FusionCache skips Redis for 30 seconds (circuit breaker) instead of waiting for it on every call, a Redis call never waits more than a second, and writes and removals reach Redis in the background. When Redis is back, FusionCache sends the changes it missed (auto-recovery).
+<!--#if (idempotency || signalr_redis)-->
+- Redis is in the readiness check (`/health`): idempotency keys or SignalR need it too, so an instance without Redis isn't ready.
+<!--#else-->
+- Redis isn't in the readiness check (`/health`): only the cache uses it, and the cache works without it, so a Redis outage doesn't take every instance out of service. Watch for it in the logs (FusionCache's warnings) and in the cache metrics. If you add something that needs Redis, remove `DisableHealthChecks` in `CachingRegistration.cs`.
+<!--#endif-->
+<!--#else-->
+- Redis is in the readiness check (`/health`): an instance that can't reach it isn't ready.
 <!--#endif-->
 - **License**: Redis 7.4 and later are source-available (RSALv2 / SSPLv1), and Redis 8 adds AGPLv3. The container is fine for development; check the terms before using it in production. [Valkey](https://valkey.io) and [Garnet](https://github.com/microsoft/garnet) speak the same protocol and are open source: only the AppHost line and its hosting package change (`AddValkey("cache")`, `AddGarnet("cache")`).
 <!--#endif-->
@@ -80,7 +106,23 @@ Each instance has its own memory: removing a value on one instance doesn't remov
 
 ## FusionCache
 
-FusionCache (MIT) is registered as `HybridCache` (`AsHybridCache()`), so code only uses `HybridCache`. Its own interface, `IFusionCache`, adds what `HybridCache` doesn't have: **fail-safe** (keep serving the last good value when refreshing it fails), **timeouts** for slow factories, and **eager refresh** before a value expires. See its documentation; they're set per call or in `AddFusionCache()` in `InfrastructureRegistration.cs`. It's maintained mainly by one author and widely used.
+FusionCache (MIT) is registered as `HybridCache` (`AsHybridCache()`), so code only uses `HybridCache`. It's maintained mainly by one author and widely used.
+
+Its defaults are set in `Infrastructure/Caching/CachingRegistration.cs`, and apply to every call:
+
+| Setting | Value | Effect |
+|---|---|---|
+| `Duration` | 5 minutes | How long a value is fresh. `HybridCacheEntryOptions.Expiration` overrides it per call. |
+| **Fail-safe** (`IsFailSafeEnabled`) | on, for up to 2 hours | When refreshing an expired value fails, the last good value is served instead of the error, and refreshing is retried after 30 seconds (`FailSafeThrottleDuration`). |
+| `FactorySoftTimeout` | 1 second | When refreshing takes longer and there's a last good value, that value is served, and the refresh finishes in the background. With nothing to fall back on, the call waits for the factory. |
+
+Not on by default, one line each in `WithDefaultEntryOptions`: **eager refresh** (`EagerRefreshThreshold = 0.9f` refreshes in the background when a value is read late in its life), **jitter** (`JitterMaxDuration`, so many instances don't refresh at the same moment), and a **hard timeout** (`FactoryHardTimeout`: the call fails instead of waiting for a slow factory, even with nothing to fall back on).
+
+These can only be set here, for every call: `HybridCacheEntryOptions` has expirations and flags only. Setting them per call means injecting FusionCache's own interface, `IFusionCache`, which ties that code to FusionCache.
+
+- **Memory**: with fail-safe, a value stays stored for up to 2 hours after it stops being fresh (in memory, and in Redis when there is one), so it can be served if refreshing fails.
+- **Logs**: FusionCache logs each call at `Information`; `appsettings.json` keeps only its warnings (`"ZiggyCreatures.Caching.Fusion": "Warning"`), such as a failing factory or fail-safe being used.
+- **Metrics and traces**: `AddFusionCacheInstrumentation()` sends hits, misses and fail-safe activations to OpenTelemetry, shown in the Aspire dashboard.
 <!--#endif-->
 
 ## Trade-offs
@@ -91,4 +133,7 @@ FusionCache (MIT) is registered as `HybridCache` (`AsHybridCache()`), so code on
 - A cached answer can be old: by up to its expiration if a change is missed, for example data changed outside the application, or a removal on another instance.
 <!--#endif-->
 - Removing after the commit narrows the gap, but a read that started before the commit and finishes after the removal can still store the old values. Short expirations bound how long that lasts.
+<!--#if (fusioncache)-->
+- Fail-safe serves an old value when refreshing fails, for up to 2 hours: the API keeps answering when the database is down, with data that can be that old. Shorten `FailSafeMaxDuration`, or turn fail-safe off per entry through `IFusionCache`, for data that must not be served old.
+<!--#endif-->
 - "Not found" is cached too (a `null` value): fine for IDs that never come back, worth a shorter expiration for lookups by name.

@@ -114,7 +114,7 @@
       "type": "parameter",
       "datatype": "bool",
       "defaultValue": "false",
-      "description": "FusionCache runs HybridCache: fail-safe, timeouts, and with Redis a backplane."
+      "description": "FusionCache runs HybridCache, with fail-safe and a soft timeout on, and with Redis a backplane."
     },
     "rabbitmq": {
       "type": "parameter",
@@ -304,6 +304,7 @@
             "src/CleanSlices.Core/Domain/Users/**",
             "src/CleanSlices.Infrastructure/EventHandlers/TaskItems/**",
             "src/CleanSlices.Infrastructure/EventHandlers/Users/**",
+            "src/CleanSlices.Infrastructure/Caching/UserCache.cs",
             "src/CleanSlices.Infrastructure/Persistence/Configuration/TaskItemTypeConfiguration.cs",
             "src/CleanSlices.Infrastructure/Persistence/Configuration/TaskItemUserAssignmentTypeConfiguration.cs",
             "src/CleanSlices.Infrastructure/Persistence/Configuration/UserTypeConfiguration.cs",
@@ -496,9 +497,16 @@
           ]
         },
         {
+          "condition": "(!cache && !hybrid_cache)",
+          "exclude": [
+            "src/CleanSlices.Infrastructure/Caching/**"
+          ]
+        },
+        {
           "condition": "(!hybrid_cache)",
           "exclude": [
             "src/CleanSlices.Infrastructure/EventHandlers/Users/ForgetCachedUserHandler.cs",
+            "src/CleanSlices.Infrastructure/Caching/UserCache.cs",
             "tests/CleanSlices.Api.Tests/Caching/**",
             "docs/caching.md"
           ]

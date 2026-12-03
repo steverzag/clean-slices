@@ -78,6 +78,7 @@
     <!--#endif-->
     <!--#if (fusioncache)-->
     <PackageVersion Include="ZiggyCreatures.FusionCache" Version="2.9.0" />
+    <PackageVersion Include="ZiggyCreatures.FusionCache.OpenTelemetry" Version="2.9.0" />
     <!--#endif-->
     <!--#if (fusioncache_redis)-->
     <PackageVersion Include="ZiggyCreatures.FusionCache.Serialization.SystemTextJson" Version="2.9.0" />

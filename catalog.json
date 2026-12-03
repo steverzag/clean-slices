@@ -117,7 +117,7 @@
       "concept": "infrastructure",
       "group": "cache-library",
       "title": "FusionCache",
-      "description": "FusionCache (MIT) runs HybridCache: fail-safe, timeouts, and with Redis a backplane that keeps every instance up to date.",
+      "description": "FusionCache (MIT) runs HybridCache, with fail-safe and a soft timeout on, and with Redis a backplane that keeps every instance up to date.",
       "requires": ["hybrid-cache"]
     },
     {

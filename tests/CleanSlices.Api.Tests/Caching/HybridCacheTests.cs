@@ -1,10 +1,21 @@
 #if (hybrid_cache)
 using CleanSlices.Api.Tests.Infrastructure;
+#if (fusioncache_redis)
+using CleanSlices.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+#endif
 using Microsoft.Extensions.Caching.Hybrid;
 #if (redis)
 using Microsoft.Extensions.Caching.Distributed;
 #endif
 using Microsoft.Extensions.DependencyInjection;
+#if (fusioncache_redis)
+using System.Diagnostics;
+#if (!idempotency && !signalr_redis)
+using System.Net;
+#endif
+using Testcontainers.Redis;
+#endif
 
 namespace CleanSlices.Api.Tests.Caching;
 
@@ -29,9 +40,21 @@ public class HybridCacheTests(ApiFactory factory)
 #if (fusioncache)
 
 	[Fact]
-	public void HybridCache_is_FusionCache()
+	public async Task The_last_good_value_is_served_when_refreshing_it_fails()
 	{
-		Assert.Contains("Fusion", factory.Services.GetRequiredService<HybridCache>().GetType().FullName);
+		var cache = factory.Services.GetRequiredService<HybridCache>();
+		var key = NewKey();
+		var shortLived = new HybridCacheEntryOptions { Expiration = TimeSpan.FromMilliseconds(200) };
+
+		await cache.GetOrCreateAsync(key, _ => ValueTask.FromResult("last good"), shortLived, cancellationToken: CancellationToken);
+		await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken);
+		var value = await cache.GetOrCreateAsync(
+			key,
+			_ => ValueTask.FromException<string>(new InvalidOperationException("The database is down.")),
+			shortLived,
+			cancellationToken: CancellationToken);
+
+		Assert.Equal("last good", value);
 	}
 #endif
 #if (redis)
@@ -64,6 +87,38 @@ public class HybridCacheTests(ApiFactory factory)
 		await second.RemoveAsync(key, CancellationToken);
 
 		Assert.Equal("new", await ReadUntilAsync(first, key, "new"));
+	}
+
+	[Fact]
+	public async Task The_cache_keeps_working_quickly_when_Redis_is_down()
+	{
+		// A Redis of its own, so stopping it doesn't affect the other tests.
+		await using var redis = new RedisBuilder("redis:7.4").Build();
+		await redis.StartAsync(CancellationToken);
+		await using var instance = factory.WithWebHostBuilder(builder =>
+		{
+			builder.UseSetting($"ConnectionStrings:{InfrastructureRegistration.CacheConnectionName}", redis.GetConnectionString());
+#if (message_broker)
+			ApiFactory.WithoutConsumer(builder);
+#endif
+		});
+		var cache = instance.Services.GetRequiredService<HybridCache>();
+		var key = NewKey();
+
+		await redis.StopAsync(CancellationToken);
+		var watch = Stopwatch.StartNew();
+		var value = await cache.GetOrCreateAsync(key, _ => ValueTask.FromResult("from the database"), cancellationToken: CancellationToken);
+		await cache.RemoveAsync(key, CancellationToken);
+		watch.Stop();
+
+		Assert.Equal("from the database", value);
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Took {watch.Elapsed}.");
+#if (!idempotency && !signalr_redis)
+
+		// Only the cache uses Redis, so the instance stays ready.
+		using var response = await instance.CreateClient().GetAsync("/health", CancellationToken);
+		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+#endif
 	}
 #else
 

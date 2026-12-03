@@ -61,7 +61,7 @@ Available options:
 | `sqlserver` | SQL Server, the default database: in a container from the AppHost, or an existing server. |
 | `postgresql` | PostgreSQL instead of SQL Server, with snake_case names and case-insensitive emails. Added to an existing solution, it replaces SQL Server. |
 | `redis` | Redis behind `IDistributedCache` and `HybridCache`, shared by every instance, in a container from the AppHost. Prints its license notice (source-available since 7.4). |
-| `fusioncache` | FusionCache (MIT) runs `HybridCache`: fail-safe, timeouts, eager refresh. With `redis` too, Redis becomes its second level and its backplane (added automatically). |
+| `fusioncache` | FusionCache (MIT) runs `HybridCache`, with fail-safe and a soft timeout on. With `redis` too, Redis becomes its second level and its backplane, behind a circuit breaker (added automatically). |
 | `rabbitmq` | Integration events go through RabbitMQ (in a container from the AppHost): sent after the commit, or by the outbox; redelivered on failure, then dead-lettered. Makes the inbox available without the outbox. |
 | `servicebus` | Integration events go through an Azure Service Bus topic (the emulator locally, from the AppHost): sent after the commit, or by the outbox; redelivered on failure, then dead-lettered. Prints its license notice (paid service; emulator license). |
 | `keycloak` | Every endpoint requires a login: the API validates Keycloak tokens, with realm roles as role claims. The AppHost runs Keycloak (in a container) with a realm, a client and two test users; the tests log in by themselves. |

@@ -12,7 +12,7 @@ using CleanSlices.Core.Domain.Users;
 using CleanSlices.Core.Shared;
 #endif
 #if (hybrid_cache)
-using CleanSlices.Infrastructure.EventHandlers.Users;
+using CleanSlices.Infrastructure.Caching;
 #endif
 #if (!repository && !cqrs)
 using CleanSlices.Infrastructure.Persistence;
