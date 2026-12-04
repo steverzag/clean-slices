@@ -40,7 +40,7 @@ else
 }
 #if (redis)
 
-var cache = builder.AddRedis("cache");
+var cache = builder.AddRedis("cache").WithImageTag("7.4");
 api.WithReference(cache).WaitFor(cache);
 #endif
 #if (rabbitmq)

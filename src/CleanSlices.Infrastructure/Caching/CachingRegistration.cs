@@ -1,4 +1,7 @@
 #if (cache || hybrid_cache)
+#if (redis && !fusioncache)
+using Microsoft.Extensions.Caching.Hybrid;
+#endif
 #if (redis)
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 #endif
@@ -12,7 +15,7 @@ using Microsoft.Extensions.Options;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 #endif
-#if (fusioncache_redis)
+#if (redis)
 using StackExchange.Redis;
 #endif
 #if (fusioncache)
@@ -33,10 +36,10 @@ internal static class CachingRegistration
 		{
 			var services = builder.Services;
 
-#if (fusioncache_redis && !idempotency && !signalr_redis)
-			builder.AddRedisDistributedCache(InfrastructureRegistration.CacheConnectionName, settings => settings.DisableHealthChecks = true);
+#if (redis && !idempotency && !signalr_redis)
+			builder.AddRedisDistributedCache(InfrastructureRegistration.CacheConnectionName, settings => settings.DisableHealthChecks = true, FailFastWhenRedisIsDown);
 #elif (redis)
-			builder.AddRedisDistributedCache(InfrastructureRegistration.CacheConnectionName);
+			builder.AddRedisDistributedCache(InfrastructureRegistration.CacheConnectionName, configureOptions: FailFastWhenRedisIsDown);
 #elif (cache)
 			services.AddDistributedMemoryCache();
 #endif
@@ -80,6 +83,12 @@ internal static class CachingRegistration
 			services.AddOpenTelemetry()
 				.WithTracing(tracing => tracing.AddFusionCacheInstrumentation())
 				.WithMetrics(metrics => metrics.AddFusionCacheInstrumentation());
+#elif (redis)
+			services.AddHybridCache(options => options.DefaultEntryOptions = new HybridCacheEntryOptions
+			{
+				Expiration = TimeSpan.FromMinutes(5),
+				LocalCacheExpiration = TimeSpan.FromMinutes(1),
+			});
 #elif (hybrid_cache)
 			services.AddHybridCache();
 #endif
@@ -87,5 +96,15 @@ internal static class CachingRegistration
 			return builder;
 		}
 	}
+#if (redis)
+
+	private static void FailFastWhenRedisIsDown(ConfigurationOptions options)
+	{
+		options.BacklogPolicy = BacklogPolicy.FailFast;
+		options.ConnectTimeout = 1000;
+		options.SyncTimeout = 1000;
+		options.AsyncTimeout = 1000;
+	}
+#endif
 }
 #endif

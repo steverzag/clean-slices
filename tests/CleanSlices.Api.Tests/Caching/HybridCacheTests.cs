@@ -1,15 +1,15 @@
 #if (hybrid_cache)
 using CleanSlices.Api.Tests.Infrastructure;
-#if (fusioncache_redis)
+#if (redis)
 using CleanSlices.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
-#endif
-using Microsoft.Extensions.Caching.Hybrid;
-#if (redis)
 using Microsoft.Extensions.Caching.Distributed;
 #endif
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
-#if (fusioncache_redis)
+#if (redis)
+using Microsoft.Extensions.Hosting;
+using StackExchange.Redis;
 using System.Diagnostics;
 #if (!idempotency && !signalr_redis)
 using System.Net;
@@ -71,22 +71,16 @@ public class HybridCacheTests(ApiFactory factory)
 		Assert.Equal("stored", await distributed.GetStringAsync(key, CancellationToken));
 	}
 
-#if (fusioncache_redis)
 	[Fact]
-	public async Task A_value_removed_on_one_instance_is_removed_on_the_others()
+	public async Task Keys_in_Redis_start_with_the_application_name()
 	{
-		// Two instances of the app: each has its own memory, and they share Redis.
-		await using var other = factory.AnotherInstance();
-		var first = factory.Services.GetRequiredService<HybridCache>();
-		var second = other.Services.GetRequiredService<HybridCache>();
+		var cache = factory.Services.GetRequiredService<HybridCache>();
+		var prefix = $"{factory.Services.GetRequiredService<IHostEnvironment>().ApplicationName}:";
 		var key = NewKey();
 
-		await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("old"), cancellationToken: CancellationToken);
-		Assert.Equal("old", await second.GetOrCreateAsync(key, _ => ValueTask.FromResult("not shared"), cancellationToken: CancellationToken));
+		await cache.GetOrCreateAsync(key, _ => ValueTask.FromResult("stored"), cancellationToken: CancellationToken);
 
-		await second.RemoveAsync(key, CancellationToken);
-
-		Assert.Equal("new", await ReadUntilAsync(first, key, "new"));
+		Assert.StartsWith(prefix, await WaitUntilInRedisAsync(key));
 	}
 
 	[Fact]
@@ -108,7 +102,12 @@ public class HybridCacheTests(ApiFactory factory)
 		await redis.StopAsync(CancellationToken);
 		var watch = Stopwatch.StartNew();
 		var value = await cache.GetOrCreateAsync(key, _ => ValueTask.FromResult("from the database"), cancellationToken: CancellationToken);
+#if (fusioncache)
 		await cache.RemoveAsync(key, CancellationToken);
+#else
+		// Microsoft's HybridCache passes the error on; removals after the commit log it.
+		await Assert.ThrowsAsync<RedisConnectionException>(() => cache.RemoveAsync(key, CancellationToken).AsTask());
+#endif
 		watch.Stop();
 
 		Assert.Equal("from the database", value);
@@ -120,40 +119,24 @@ public class HybridCacheTests(ApiFactory factory)
 		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 #endif
 	}
-#else
+#if (fusioncache_redis)
 
 	[Fact]
-	public async Task A_value_removed_on_one_instance_stays_on_the_others_until_it_expires()
+	public async Task A_value_removed_on_one_instance_is_removed_on_the_others()
 	{
-		// Microsoft's HybridCache has no backplane: the other instances keep their copy in memory.
-		// FusionCache with Redis (its glue unit) adds one; see docs/caching.md.
+		// Two instances of the app: each has its own memory, and they share Redis.
 		await using var other = factory.AnotherInstance();
 		var first = factory.Services.GetRequiredService<HybridCache>();
 		var second = other.Services.GetRequiredService<HybridCache>();
 		var key = NewKey();
 
 		await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("old"), cancellationToken: CancellationToken);
-		await WaitUntilInRedisAsync(key);
+		Assert.Equal("old", await second.GetOrCreateAsync(key, _ => ValueTask.FromResult("not shared"), cancellationToken: CancellationToken));
+
 		await second.RemoveAsync(key, CancellationToken);
 
-		Assert.Equal("new", await second.GetOrCreateAsync(key, _ => ValueTask.FromResult("new"), cancellationToken: CancellationToken));
-		Assert.Equal("old", await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("new"), cancellationToken: CancellationToken));
+		Assert.Equal("new", await ReadUntilAsync(first, key, "new"));
 	}
-
-	// Microsoft's HybridCache can finish writing Redis after GetOrCreateAsync returns: wait for it,
-	// or that late write could put the old value back after the removal.
-	private async Task WaitUntilInRedisAsync(string key)
-	{
-		var redis = factory.Services.GetRequiredService<IDistributedCache>();
-		var deadline = DateTime.UtcNow.AddSeconds(5);
-		while (await redis.GetAsync(key, CancellationToken) is null)
-		{
-			Assert.True(DateTime.UtcNow < deadline, $"'{key}' never reached Redis.");
-			await Task.Delay(50, CancellationToken);
-		}
-	}
-#endif
-#if (fusioncache_redis)
 
 	// The other instances hear about the removal asynchronously, so read for a few seconds.
 	private static async Task<string> ReadUntilAsync(HybridCache cache, string key, string expected)
@@ -170,7 +153,61 @@ public class HybridCacheTests(ApiFactory factory)
 			await Task.Delay(100, CancellationToken);
 		}
 	}
+#else
+
+	[Fact]
+	public async Task A_value_removed_on_one_instance_stays_on_the_others_until_it_expires()
+	{
+		// Microsoft's HybridCache has no backplane: the other instances keep their copy in memory.
+		// The FusionCache option with Redis adds one; see docs/caching.md.
+		await using var other = factory.AnotherInstance();
+		var first = factory.Services.GetRequiredService<HybridCache>();
+		var second = other.Services.GetRequiredService<HybridCache>();
+		var key = NewKey();
+
+		await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("old"), cancellationToken: CancellationToken);
+		await WaitUntilInRedisAsync(key);
+		await second.RemoveAsync(key, CancellationToken);
+
+		Assert.Equal("new", await second.GetOrCreateAsync(key, _ => ValueTask.FromResult("new"), cancellationToken: CancellationToken));
+		Assert.Equal("old", await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("new"), cancellationToken: CancellationToken));
+	}
+
+	[Fact]
+	public async Task Removing_a_tag_on_one_instance_leaves_the_others_copy_until_it_expires()
+	{
+		await using var other = factory.AnotherInstance();
+		var first = factory.Services.GetRequiredService<HybridCache>();
+		var second = other.Services.GetRequiredService<HybridCache>();
+		var key = NewKey();
+		string[] tags = [NewKey()];
+
+		await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("old"), tags: tags, cancellationToken: CancellationToken);
+		await WaitUntilInRedisAsync(key);
+		await second.RemoveByTagAsync(tags[0], CancellationToken);
+
+		Assert.Equal("new", await second.GetOrCreateAsync(key, _ => ValueTask.FromResult("new"), tags: tags, cancellationToken: CancellationToken));
+		Assert.Equal("old", await first.GetOrCreateAsync(key, _ => ValueTask.FromResult("new"), tags: tags, cancellationToken: CancellationToken));
+	}
 #endif
+
+	// The second level can be written after GetOrCreateAsync returns: wait for it, or a late write
+	// could put the old value back after a removal. Returns the key as stored in Redis.
+	private async Task<string> WaitUntilInRedisAsync(string key)
+	{
+		var server = factory.Services.GetRequiredService<IConnectionMultiplexer>().GetServers()[0];
+		var deadline = DateTime.UtcNow.AddSeconds(5);
+		while (true)
+		{
+			await foreach (var stored in server.KeysAsync(pattern: $"*{key}"))
+			{
+				return stored.ToString();
+			}
+
+			Assert.True(DateTime.UtcNow < deadline, $"'{key}' never reached Redis.");
+			await Task.Delay(50, CancellationToken);
+		}
+	}
 #endif
 
 	private static string NewKey() => $"test:{Guid.NewGuid()}";

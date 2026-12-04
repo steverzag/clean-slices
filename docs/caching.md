@@ -42,7 +42,13 @@ public async Task<IResult> Handler(AppDbContext context, HybridCache cache, Guid
 - **Cache responses, not entities**: an entity carries change tracking and navigation properties. Make the response an immutable `record`: depending on the implementation, every caller can get the **same instance** from memory, so a caller that changed it would change it for everyone.
 - **Keys name what they hold**: `product:{id}`. Keys for data that depends on the user must contain the user ID. Keep one type per key prefix: reading a key as another type than it was stored with throws.
 - Entries expire after **5 minutes** unless you pass `HybridCacheEntryOptions` with another expiration.
+<!--#if (redis && !fusioncache)-->
+  The copy in each instance's memory expires after **1 minute** (`LocalCacheExpiration`, set in `Infrastructure/Caching/CachingRegistration.cs`), so another instance's change shows within a minute; see [Several instances](#several-instances).
+<!--#endif-->
 - **Tags** remove groups of entries at once: cache a list with `tags: ["products"]`, then `RemoveByTagAsync("products")` when any product changes.
+<!--#if (!fusioncache_redis)-->
+  With several instances, a removal by tag doesn't reach the other instances' memory: see [Several instances](#several-instances).
+<!--#endif-->
 
 ## Removing a value when the data changes
 
@@ -68,7 +74,9 @@ public async Task<IResult> Handler(AppDbContext context, HybridCache cache, Guid
 
 Domain event handlers run before the commit. Removing the value there would leave a gap: a request reading before the commit could cache the old values again. `IAfterCommit` (`Infrastructure/Persistence/AfterCommit/`) queues the work during the save, runs it once the data is committed, and drops it if the save fails. A failing action is logged; the data is already saved. Inside a transaction you open yourself, the actions wait for your `CommitAsync`, and are dropped if the transaction rolls back or ends without a commit.
 
+<!--#if (samples)-->
 The entity raises the event in each method that changes it. In the sample features, `User` raises `UserUpdatedDomainEvent` and `ForgetCachedUserHandler` removes the cached user, read by `GetUserById`.
+<!--#endif-->
 
 <!--#if (redis)-->
 ## Redis
@@ -80,17 +88,22 @@ The entity raises the event in each method that changes it. In the sample featur
 - `IDistributedCache` is Redis, so everything that uses it shares it across instances, `HybridCache`'s second level included.
 <!--#endif-->
 - Keys are prefixed with the application name (`InstanceName` in `Infrastructure/Caching/CachingRegistration.cs`), so other applications on the same server don't read or overwrite them.
+- The AppHost and the tests run the same Redis version (`7.4`); change both together.
 <!--#if (fusioncache_redis)-->
 - **When Redis is down**, the cache keeps working from memory and the database: after the first error, FusionCache skips Redis for 30 seconds (circuit breaker) instead of waiting for it on every call, a Redis call never waits more than a second, and writes and removals reach Redis in the background. When Redis is back, FusionCache sends the changes it missed (auto-recovery).
+<!--#else-->
+- **When Redis is down**, the cache keeps working from memory and the database. The connection fails fast (`FailFastWhenRedisIsDown` in `CachingRegistration.cs`): while it's disconnected, a Redis call fails at once instead of waiting for it to come back, and no call waits more than a second. A read that misses memory goes to the database; a removal after the commit is logged and the value stays in Redis until it expires (see [Trade-offs](#trade-offs)). Without these settings, a read waited up to 14 seconds and every change about 6.
+<!--#endif-->
 <!--#if (idempotency || signalr_redis)-->
 - Redis is in the readiness check (`/health`): idempotency keys or SignalR need it too, so an instance without Redis isn't ready.
 <!--#else-->
+<!--#if (fusioncache_redis)-->
 - Redis isn't in the readiness check (`/health`): only the cache uses it, and the cache works without it, so a Redis outage doesn't take every instance out of service. Watch for it in the logs (FusionCache's warnings) and in the cache metrics. If you add something that needs Redis, remove `DisableHealthChecks` in `CachingRegistration.cs`.
-<!--#endif-->
 <!--#else-->
-- Redis is in the readiness check (`/health`): an instance that can't reach it isn't ready.
+- Redis isn't in the readiness check (`/health`): only the cache uses it, and the cache works without it, so a Redis outage doesn't take every instance out of service. Watch for it in the logs (the Redis client's connection errors). If you add something that needs Redis, remove `DisableHealthChecks` in `CachingRegistration.cs`.
 <!--#endif-->
-- **License**: Redis 7.4 and later are source-available (RSALv2 / SSPLv1), and Redis 8 adds AGPLv3. The container is fine for development; check the terms before using it in production. [Valkey](https://valkey.io) and [Garnet](https://github.com/microsoft/garnet) speak the same protocol and are open source: only the AppHost line and its hosting package change (`AddValkey("cache")`, `AddGarnet("cache")`).
+<!--#endif-->
+- **License**: Redis 7.4 and later are source-available (RSALv2 / SSPLv1), and Redis 8 adds AGPLv3. The container is fine for development; check the terms before using it in production. [Valkey](https://valkey.io) and [Garnet](https://github.com/microsoft/garnet) speak the same protocol and are open source: only the AppHost line and its hosting package change (`AddValkey("cache")` from `Aspire.Hosting.Valkey`, `AddGarnet("cache")` from `Aspire.Hosting.Garnet`, instead of `Aspire.Hosting.Redis`).
 <!--#endif-->
 
 ## Several instances
@@ -98,7 +111,7 @@ The entity raises the event in each method that changes it. In the sample featur
 <!--#if (fusioncache_redis)-->
 FusionCache's backplane keeps the instances in step: removing or changing a value on one instance tells the others, through Redis, to drop their copy in memory. A test checks it with two instances (`Caching/HybridCacheTests.cs`).
 <!--#elseif (redis)-->
-Microsoft's `HybridCache` has **no backplane**: removing a value on one instance removes it from Redis and from that instance's memory, but the other instances keep their copy in memory until it expires (5 minutes by default). A test shows it with two instances (`Caching/HybridCacheTests.cs`). If that matters, shorten `LocalCacheExpiration`, or add the FusionCache option, which brings a backplane with Redis.
+Microsoft's `HybridCache` has **no backplane**: removing a value on one instance removes it from Redis and from that instance's memory, but the other instances keep their copy in memory until it expires: **1 minute** here (`LocalCacheExpiration` in `CachingRegistration.cs`; 5 minutes is the library's default). **Tags are the same**: `RemoveByTagAsync` clears the tagged entries for this instance and Redis, not the other instances' memory. Tests show both with two instances (`Caching/HybridCacheTests.cs`). If a minute is too long, shorten `LocalCacheExpiration`, or add the FusionCache option, which brings a backplane with Redis.
 <!--#else-->
 Each instance has its own memory: removing a value on one instance doesn't remove it from the others. With several instances, add the Redis option, which gives FusionCache a shared second level and a backplane.
 <!--#endif-->
@@ -133,6 +146,9 @@ These can only be set here, for every call: `HybridCacheEntryOptions` has expira
 - A cached answer can be old: by up to its expiration if a change is missed, for example data changed outside the application, or a removal on another instance.
 <!--#endif-->
 - Removing after the commit narrows the gap, but a read that started before the commit and finishes after the removal can still store the old values. Short expirations bound how long that lasts.
+<!--#if (redis && !fusioncache)-->
+- When removing a value from Redis fails after the commit (Redis down or a network error), the error is logged and the old value stays in Redis until it expires, for **every** instance, not just this one.
+<!--#endif-->
 <!--#if (fusioncache)-->
 - Fail-safe serves an old value when refreshing fails, for up to 2 hours: the API keeps answering when the database is down, with data that can be that old. Shorten `FailSafeMaxDuration`, or turn fail-safe off per entry through `IFusionCache`, for data that must not be served old.
 <!--#endif-->

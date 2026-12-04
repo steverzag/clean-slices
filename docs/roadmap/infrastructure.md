@@ -111,6 +111,7 @@ Plus the **`fusioncache-redis` glue unit**, added when both are selected: Redis 
 - Aspire: `AddRedis("cache")` in the AppHost; the client is the Aspire StackExchange.Redis distributed-cache integration (`AddRedisDistributedCache("cache")`). The FusionCache backplane uses the same connection string.
 - Tests: a Redis container next to the database container (Testcontainers), only with the Redis option.
 - **Redis prints a license notice** when selected (rule 9): source-available since 7.4, AGPLv3 added with Redis 8.
+- **After the critique** (`acme-test/reports/redis.md`): with Redis down, a read took up to 14 s and every change about 6 s (the after-commit removal waits for Redis). The Redis connection now fails fast (`BacklogPolicy.FailFast`, 1 s connect/sync/async timeouts) for every Redis option; `AfterCommitStep` is unchanged, since awaiting after-commit work is right in general. Redis leaves the readiness check whenever only the cache uses it (no idempotency, no SignalR), as with FusionCache. Microsoft's `HybridCache` keeps a copy in memory for 1 minute (`LocalCacheExpiration`) to shorten the window without a backplane. AppHost and tests pin `redis:7.4`. Docs: tag removal doesn't reach other instances, a failed removal leaves Redis stale for every instance, the samples sentence only with samples, the Valkey/Garnet hosting packages. Already fixed by the FusionCache commit: the key prefix, `UserCache` in `Infrastructure/Caching/`, the Updated event in the guide. Tests: Redis down (sabotage-proved: 11.7 s without the settings), the key prefix in Redis, tag removal across instances. Microsoft's `HybridCache.RemoveAsync` passes Redis errors on (FusionCache doesn't); only `IAfterCommit` calls it, and it logs them.
 
 **Feature template.** Caches nothing. Caching is a per-endpoint decision; `docs/caching.md` shows caching a read, keys and tags, and removing from a domain event handler through `IAfterCommit`.
 
@@ -118,7 +119,7 @@ Plus the **`fusioncache-redis` glue unit**, added when both are selected: Redis 
 
 **Matrix.** `fusioncache+redis` is a listed combination on every push (the glue). Listed combinations are now planned before pairs, so a listed one that is also a pair keeps its tier.
 
-**Trade-offs documented.** Redis's license; Valkey and Garnet as open-source alternatives (only the AppHost line and its hosting package change). Without the backplane, other instances keep removed values until they expire. Removing after the commit narrows the stale window but can't close it. "Not found" is cached too. Per-user keys must include the user ID.
+**Trade-offs documented.** Redis's license; Valkey and Garnet as open-source alternatives (only the AppHost line and its hosting package change). Without the backplane, other instances keep removed values (by key or by tag) until their copy in memory expires; a removal that fails leaves Redis stale for every instance. Removing after the commit narrows the stale window but can't close it. "Not found" is cached too. Per-user keys must include the user ID.
 
 ## Authentication
 
