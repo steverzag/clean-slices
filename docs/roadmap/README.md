@@ -44,5 +44,6 @@ Changes to `main` that improve the default solution on their own: [base-template
 | Strategy | [Optimistic concurrency](strategies.md#parked-optimistic-concurrency) | – | **parked** |
 | Extra | [Logging (Serilog)](extras.md#logging-serilog) | `store`: dashboard (default), seq | **done** (phase 9) |
 | Extra | [API reference (Scalar)](extras.md#api-reference-scalar) | – | **done** (phase 9) |
+| UI | [React, Blazor, Angular](ui.md) | group `ui` | **planned**: React first; the page is the implementation plan |
 
 Parked items and open questions are listed at the end of [ROADMAP.md](../../ROADMAP.md#parked-and-open).
