@@ -299,7 +299,7 @@ The tests use xUnit v3 on Microsoft.Testing.Platform, which `global.json` turns 
   - `ImplicitUsings`
   - `TreatWarningsAsErrors`
   - `EnforceCodeStyleInBuild`
-- `Directory.Packages.props` holds every package version. `CentralPackageTransitivePinningEnabled` pins patched versions of vulnerable transitive packages (`System.Security.Cryptography.Pkcs`, `MessagePack`). NuGet audit warnings break the build, so a new advisory shows up immediately.
+- `Directory.Packages.props` holds every package version. `CentralPackageTransitivePinningEnabled` pins patched versions of vulnerable transitive packages (`System.Security.Cryptography.Pkcs`, `Microsoft.Bcl.Cryptography`, `YamlDotNet`, `MessagePack`). NuGet audit warnings break the build, so a new advisory shows up immediately.
 - Code uses file-scoped namespaces and tabs, as set in `.editorconfig`.
 
 ## Known trade-offs
