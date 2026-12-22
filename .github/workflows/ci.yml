@@ -9,7 +9,7 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: "0 3 * * *" # nightly, 03:00 UTC: the full matrix
+    - cron: "0 3 * * 1" # Mondays, 03:00 UTC: the full matrix, to catch SDK, package and runner image drift
   workflow_dispatch:
     inputs:
       tier:
@@ -53,7 +53,7 @@ jobs:
       - name: List the jobs
         id: list
         env:
-          # Pull requests run the push tier; pushes to main, the nightly run and manual runs (unless told otherwise) run everything.
+          # Pull requests run the push tier; pushes to main, the weekly run and manual runs (unless told otherwise) run everything.
           TIER: ${{ github.event_name == 'pull_request' && 'push' || (github.event_name == 'workflow_dispatch' && inputs.tier) || 'full' }}
         run: |
           dotnet run --project cli/CleanSlices.Matrix --no-build -- list --tier "$TIER"

@@ -151,7 +151,7 @@ Two more flags on a unit:
 
 For each, it should: generate a new solution, add a feature with `add feature`, add each option later on a solution that has a feature, build, and run the tests.
 
-This runs on GitHub Actions (`.github/workflows/ci.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md#ci)). The combinations are derived from the catalog through the resolver by `cli/CleanSlices.Matrix`, so the matrix grows with the catalog and skips what can't exist. Pull requests run the default and each option alone; pushes to `main`, the nightly run and manual runs add every pair and everything together. Every CI job can be run locally with the same command.
+This runs on GitHub Actions (`.github/workflows/ci.yml`, see [CONTRIBUTING.md](CONTRIBUTING.md#ci)). The combinations are derived from the catalog through the resolver by `cli/CleanSlices.Matrix`, so the matrix grows with the catalog and skips what can't exist. Pull requests run the default and each option alone; pushes to `main`, the weekly run and manual runs add every pair and everything together. Every CI job can be run locally with the same command.
 
 Without it, combinations break silently. GitHub's limit of 256 jobs per matrix is reached at around 20 options; before then, pairs should be limited to options that touch the same files.
 

@@ -2,7 +2,7 @@ using CleanSlices.Cli.Catalog;
 
 namespace CleanSlices.Matrix;
 
-/// <summary>When a job runs: on every push and pull request, or only in the full (nightly, main, manual) run.</summary>
+/// <summary>When a job runs: on every push and pull request, or only in the full (weekly, main, manual) run.</summary>
 internal enum Tier
 {
     Push,
