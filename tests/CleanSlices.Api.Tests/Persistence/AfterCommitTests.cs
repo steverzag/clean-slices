@@ -201,7 +201,7 @@ public class AfterCommitPipelineTests(ApiFactory factory)
 	[Fact]
 	public async Task A_step_that_fails_before_the_save_ends_the_save_and_drops_queued_actions()
 	{
-		await using var host = factory.WithWebHostBuilder(builder =>
+		await using var host = factory.AnotherHost(builder =>
 			builder.ConfigureTestServices(services => services.AddScoped<ISaveChangesStep, FailingOnceStep>()));
 		await using var scope = host.Services.CreateAsyncScope();
 		var context = Start(scope);

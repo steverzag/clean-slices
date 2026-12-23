@@ -95,7 +95,7 @@ public class TaskItemEndpointsTests(ApiFactory factory)
 		var userId = await CreateUserAsync();
 		await _client.Post($"/tasks/{taskId}/users/{userId}");
 
-		await using var failing = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+		await using var failing = factory.AnotherHost(builder => builder.ConfigureTestServices(services =>
 			services.AddScoped<INotificationHandler<UserDeletedDomainEvent>, FailingHandler>()));
 		var response = await failing.CreateClient().Delete($"/users/{userId}");
 
@@ -110,7 +110,7 @@ public class TaskItemEndpointsTests(ApiFactory factory)
 		var userId = await CreateUserAsync();
 		var recorder = new Recorder();
 
-		await using var saving = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+		await using var saving = factory.AnotherHost(builder => builder.ConfigureTestServices(services =>
 		{
 			services.AddSingleton(recorder);
 			services.AddScoped<INotificationHandler<UserDeletedDomainEvent>, SavingHandler>();
@@ -132,7 +132,7 @@ public class TaskItemEndpointsTests(ApiFactory factory)
 		var recorder = new Recorder();
 
 		// Deleting the user completes their tasks; completing a task raises a new event during the save.
-		await using var chained = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+		await using var chained = factory.AnotherHost(builder => builder.ConfigureTestServices(services =>
 		{
 			services.AddSingleton(recorder);
 			services.AddScoped<INotificationHandler<UserDeletedDomainEvent>, CompleteTasksOfDeletedUserHandler>();

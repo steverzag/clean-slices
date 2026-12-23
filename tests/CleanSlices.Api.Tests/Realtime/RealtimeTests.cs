@@ -88,7 +88,7 @@ public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 	[Fact]
 	public async Task Nothing_is_sent_when_the_save_fails()
 	{
-		await using var failing = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+		await using var failing = factory.AnotherHost(builder => builder.ConfigureTestServices(services =>
 			services.AddScoped<INotificationHandler<TaskItemCompletedDomainEvent>, FailingHandler>()));
 		var client = failing.CreateClient();
 		var taskId = await CreateTaskAsync(client);
@@ -148,7 +148,7 @@ public class RealtimeTests(ApiFactory factory) : IAsyncDisposable
 	[Fact]
 	public async Task A_send_gives_up_quickly_when_redis_is_down()
 	{
-		await using var down = factory.WithWebHostBuilder(builder =>
+		await using var down = factory.AnotherHost(builder =>
 			builder.UseSetting($"ConnectionStrings:{InfrastructureRegistration.CacheConnectionName}", "localhost:1"));
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 

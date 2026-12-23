@@ -69,7 +69,7 @@ internal sealed class ServiceBusConsumer(
 			// Delivering it again can't fix a message that can't be read.
 			activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
 			logger.LogError(ex, "Integration event {Name} {Id} can't be read; it goes to the dead-letter queue", name, received.MessageId);
-			await args.DeadLetterMessageAsync(received, "Unreadable", ex.Message, args.CancellationToken);
+			await args.DeadLetterMessageAsync(received, "Unreadable", ex.Message, CancellationToken.None);
 			return;
 		}
 

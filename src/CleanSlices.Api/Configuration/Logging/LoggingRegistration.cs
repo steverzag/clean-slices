@@ -51,7 +51,7 @@ public static class LoggingRegistration
 					logger.WriteTo.Seq(seq);
 				}
 #endif
-			});
+			}, preserveStaticLogger: true);
 
 			return builder;
 		}

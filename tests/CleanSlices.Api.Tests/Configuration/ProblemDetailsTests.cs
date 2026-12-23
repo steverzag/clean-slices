@@ -80,7 +80,7 @@ public class ProblemDetailsTests(ApiFactory factory)
 	public async Task A_client_error_is_logged_once_as_information()
 	{
 		var logs = new RecordingLoggerProvider();
-		await using var host = factory.WithWebHostBuilder(builder =>
+		await using var host = factory.AnotherHost(builder =>
 			builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(logs)));
 
 		await host.CreateClient().GetAsync("/does-not-exist", TestContext.Current.CancellationToken);

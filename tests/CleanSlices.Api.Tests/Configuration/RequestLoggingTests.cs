@@ -19,7 +19,7 @@ public class RequestLoggingTests(ApiFactory factory)
 	public async Task Each_request_is_logged_once_with_its_path_status_and_user()
 	{
 		var sink = new RecordingSink();
-		await using var host = factory.WithWebHostBuilder(builder =>
+		await using var host = factory.AnotherHost(builder =>
 			builder.ConfigureTestServices(services => services.AddSingleton<ILogEventSink>(sink)));
 
 		var response = await host.CreateClient().GetAsync("/alive", TestContext.Current.CancellationToken);
@@ -39,7 +39,7 @@ public class RequestLoggingTests(ApiFactory factory)
 	public async Task A_logged_in_request_is_logged_with_the_user_id()
 	{
 		var sink = new RecordingSink();
-		await using var host = factory.WithWebHostBuilder(builder =>
+		await using var host = factory.AnotherHost(builder =>
 			builder.ConfigureTestServices(services => services.AddSingleton<ILogEventSink>(sink)));
 
 		await host.CreateClient().GetAsync("/users", TestContext.Current.CancellationToken);

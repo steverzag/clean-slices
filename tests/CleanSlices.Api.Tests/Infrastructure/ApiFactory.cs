@@ -320,15 +320,22 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 		await CreateSchemaAsync(factory);
 		return factory;
 	}
+
+	// A second API host with its own settings or services, which never takes the main host's messages.
+	public WebApplicationFactory<Program> AnotherHost(Action<IWebHostBuilder> configure) =>
+#if (message_broker)
+		WithWebHostBuilder(builder =>
+		{
+			configure(builder);
+			WithoutConsumer(builder);
+		});
+#else
+		WithWebHostBuilder(configure);
+#endif
 #if (redis)
 
 	// A second instance of the API on the same database and cache, as behind a load balancer.
-	public WebApplicationFactory<Program> AnotherInstance() =>
-#if (message_broker)
-		WithWebHostBuilder(WithoutConsumer);
-#else
-		WithWebHostBuilder(_ => { });
-#endif
+	public WebApplicationFactory<Program> AnotherInstance() => AnotherHost(_ => { });
 #endif
 
 	protected override void ConfigureWebHost(IWebHostBuilder builder)
